@@ -4,49 +4,69 @@ import sqlite3
 import hashlib
 import json
 
-st.set_page_config(page_title="J.A.R.V.I.S. UT Tactical HUD", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="TACTIX XI · UT Tactical HUD", page_icon="⚡", layout="wide")
 
+# --- SMARAGDGRÜN / HOLOGRAMM HUD DESIGN ---
 st.markdown("""
 <style>
     .stApp {
-        background-color: #050A14;
-        color: #E0F7FA;
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background-color: #030A07;
+        background-image: linear-gradient(rgba(0, 255, 136, 0.03) 1px, transparent 1px),
+                          linear-gradient(90deg, rgba(0, 255, 136, 0.03) 1px, transparent 1px);
+        background-size: 30px 30px;
+        color: #E2F8EE;
+        font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     }
-    .hud-card {
-        background: rgba(10, 25, 47, 0.75);
-        border: 1px solid #00F0FF;
-        border-radius: 12px;
-        padding: 20px;
-        box-shadow: 0 0 15px rgba(0, 240, 255, 0.2);
-        margin-bottom: 15px;
+    .hud-box {
+        background: rgba(7, 20, 15, 0.85);
+        border: 1px solid rgba(0, 255, 136, 0.35);
+        border-radius: 10px;
+        padding: 18px;
+        box-shadow: 0 0 20px rgba(0, 255, 136, 0.08);
+        margin-bottom: 16px;
     }
-    .hud-warning {
-        background: rgba(45, 25, 5, 0.75);
+    .hud-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 12px 20px;
+        background: rgba(5, 16, 12, 0.95);
+        border-bottom: 1px solid rgba(0, 255, 136, 0.4);
+        border-radius: 8px;
+        margin-bottom: 20px;
+    }
+    .hud-warn {
+        background: rgba(40, 28, 5, 0.8);
         border: 1px solid #FFB800;
-        border-radius: 12px;
-        padding: 15px;
-        box-shadow: 0 0 12px rgba(255, 184, 0, 0.25);
+        border-radius: 8px;
+        padding: 12px;
         margin-bottom: 10px;
     }
-    h1, h2, h3 {
-        color: #00F0FF !important;
-        text-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
-        letter-spacing: 1px;
+    h1, h2, h3, h4 {
+        color: #00FF88 !important;
+        letter-spacing: 0.5px;
     }
     .stButton>button {
-        background: linear-gradient(90deg, #005b96 0%, #00F0FF 100%);
-        color: #050A14 !important;
-        font-weight: bold;
+        background: #00E676;
+        color: #030A07 !important;
+        font-weight: 700;
         border: none;
-        border-radius: 8px;
-        box-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
+        border-radius: 6px;
+        padding: 0.4rem 1rem;
+    }
+    .stButton>button:hover {
+        background: #00FF88;
+        box-shadow: 0 0 15px rgba(0, 255, 136, 0.6);
+    }
+    div[data-testid="stMetricValue"] {
+        color: #00FF88 !important;
     }
 </style>
 """, unsafe_allow_html=True)
 
+# --- DATENBANK ---
 def init_db():
-    conn = sqlite3.connect("jarvis_ut.db")
+    conn = sqlite3.connect("tactix_xi.db")
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS users (
                     username TEXT PRIMARY KEY,
@@ -57,27 +77,36 @@ def init_db():
     conn.commit()
     conn.close()
 
-def hash_pw(password):
-    return hashlib.sha256(password.encode()).hexdigest()
+def hash_pw(pw):
+    return hashlib.sha256(pw.encode()).hexdigest()
+
+DEFAULT_TACTICS = {
+    "profile_name": "FC 27 Meta 4-2-1-3",
+    "formation": "4-2-1-3",
+    "buildup": "Konter",
+    "def_style": "Hoch",
+    "def_depth": 70,
+    "notes": "",
+    "roles": {
+        "TW": {"role": "Mitspielender Torwart", "focus": "Ausgeglichen", "fam": "Role+"},
+        "LV": {"role": "Außenverteidiger", "focus": "Verteidigen", "fam": "Role+"},
+        "LIV": {"role": "Verteidiger", "focus": "Verteidigen", "fam": "Role+"},
+        "RIV": {"role": "Ballspielender Verteidiger", "focus": "Verteidigen", "fam": "Role+"},
+        "RV": {"role": "Außenverteidiger", "focus": "Verteidigen", "fam": "Role+"},
+        "LZDM": {"role": "Absicherer", "focus": "Verteidigen", "fam": "Role++"},
+        "RZDM": {"role": "Tiefliegender Spielmacher", "focus": "Aufbau", "fam": "Role++"},
+        "ZOM": {"role": "Spielmacher", "focus": "Roaming", "fam": "Role++"},
+        "LF": {"role": "Innenstürmer", "focus": "Angriff", "fam": "Role+"},
+        "ST": {"role": "Stoßstürmer", "focus": "Angriff", "fam": "Role++"},
+        "RF": {"role": "Innenstürmer", "focus": "Angriff", "fam": "Role+"}
+    }
+}
 
 def register_user(username, password):
-    conn = sqlite3.connect("jarvis_ut.db")
+    conn = sqlite3.connect("tactix_xi.db")
     c = conn.cursor()
-    default_tactics = {
-        "formation": "4-2-1-3",
-        "style": "Ballbesitz & Gegenpressing",
-        "gk_pref": "Mitspielender Torwart, hohes Tempo",
-        "def_pace": 88,
-        "def_playstyle": "Intercept",
-        "mid_passing": 88,
-        "mid_wf": 4,
-        "mid_playstyle": "Tiki Taka",
-        "att_pace": 91,
-        "att_wf": 4,
-        "att_playstyle": "Finesse Shot"
-    }
     try:
-        c.execute("INSERT INTO users VALUES (?, ?, ?, ?)", (username, hash_pw(password), json.dumps(default_tactics), json.dumps({})))
+        c.execute("INSERT INTO users VALUES (?, ?, ?, ?)", (username, hash_pw(password), json.dumps(DEFAULT_TACTICS), json.dumps({})))
         conn.commit()
         return True
     except sqlite3.IntegrityError:
@@ -86,21 +115,31 @@ def register_user(username, password):
         conn.close()
 
 def login_user(username, password):
-    conn = sqlite3.connect("jarvis_ut.db")
+    conn = sqlite3.connect("tactix_xi.db")
     c = conn.cursor()
     c.execute("SELECT tactics, squad FROM users WHERE username=? AND password=?", (username, hash_pw(password)))
-    data = c.fetchone()
+    row = c.fetchone()
     conn.close()
-    return data
+    return row
 
 def save_user_data(username, tactics, squad):
-    conn = sqlite3.connect("jarvis_ut.db")
+    conn = sqlite3.connect("tactix_xi.db")
     c = conn.cursor()
     c.execute("UPDATE users SET tactics=?, squad=? WHERE username=?", (json.dumps(tactics), json.dumps(squad), username))
     conn.commit()
     conn.close()
 
 init_db()
+
+# --- SESSION STATE INITIALISIERUNG (GAST-MODUS & LOGIN) ---
+if "user" not in st.session_state:
+    st.session_state.user = None
+if "tactics" not in st.session_state:
+    st.session_state.tactics = json.loads(json.dumps(DEFAULT_TACTICS))
+if "squad" not in st.session_state:
+    st.session_state.squad = {}
+if "show_login" not in st.session_state:
+    st.session_state.show_login = False
 
 @st.cache_data
 def load_players():
@@ -111,138 +150,104 @@ def load_players():
 try:
     df_players = load_players()
 except Exception as e:
-    st.error(f"Fehler beim Laden der 'spieler.csv'. Details: {e}")
+    st.error(f"Fehler beim Laden der 'spieler.csv': {e}")
     st.stop()
 
-if "user" not in st.session_state:
-    st.session_state.user = None
-
-if st.session_state.user is None:
-    st.markdown("<h1 style='text-align:center;'>⚡ J.A.R.V.I.S. // UT TACTICAL HUD</h1>", unsafe_allow_html=True)
-    st.markdown("<p style='text-align:center; color:#80DEEA;'>Privates Taktik- & Kaderanalyse-System</p>", unsafe_allow_html=True)
-    
-    col1, col2, col3 = st.columns([1, 1.5, 1])
-    with col2:
-        st.markdown("<div class='hud-card'>", unsafe_allow_html=True)
-        mode = st.radio("System-Zugang wählen:", ["Anmelden (Login)", "Neuen Agenten registrieren"], horizontal=True)
-        user_input = st.text_input("Agenten-Name (Username)")
-        pw_input = st.text_input("Zugangscode (Passwort)", type="password")
-        
-        if mode == "Anmelden (Login)":
-            if st.button("HUD INITIALISIEREN"):
-                res = login_user(user_input, pw_input)
-                if res:
-                    st.session_state.user = user_input
-                    st.session_state.tactics = json.loads(res[0])
-                    st.session_state.squad = json.loads(res[1])
-                    st.rerun()
-                else:
-                    st.error("Zugriff verweigert: Name oder Passwort falsch.")
-        else:
-            if st.button("PROFIL ERSTELLEN"):
-                if user_input and pw_input:
-                    if register_user(user_input, pw_input):
-                        st.success("Agent registriert! Du kannst dich jetzt anmelden.")
-                    else:
-                        st.error("Dieser Name ist bereits vergeben.")
-                else:
-                    st.warning("Bitte Name und Passwort eingeben.")
-        st.markdown("</div>", unsafe_allow_html=True)
-    st.stop()
-
-col_head1, col_head2 = st.columns([4, 1])
-with col_head1:
-    st.markdown(f"<h1>⚡ J.A.R.V.I.S. TACTICAL HUD // AGENT: {st.session_state.user.upper()}</h1>", unsafe_allow_html=True)
-with col_head2:
-    if st.button("Logout"):
-        st.session_state.user = None
-        st.rerun()
-
-tab1, tab2, tab3 = st.tabs(["1. TAKTIK-VORLIEBEN", "2. KADER-AUFSTELLUNG", "3. J.A.R.V.I.S. ANALYSE & UPGRADES"])
-
-with tab1:
-    st.markdown("<div class='hud-card'>", unsafe_allow_html=True)
-    st.subheader("Reale Taktik-Vorgaben pro Mannschaftsteil definieren")
-    t = st.session_state.tactics
-    
-    c1, c2 = st.columns(2)
-    with c1:
-        t["formation"] = st.selectbox("Bevorzugte Grundformation", ["4-2-1-3", "4-4-2", "4-2-3-1", "4-3-3 (4)", "4-1-2-1-2 (2)", "3-5-2"], index=0)
-    with c2:
-        t["style"] = st.text_input("Spielphilosophie (z. B. Ballbesitz, Konter, Gegenpressing)", value=t.get("style", "Ballbesitz"))
-
-    st.markdown("---")
-    col_t1, col_t2 = st.columns(2)
-    with col_t1:
-        st.markdown("### 🛡️ Abwehr (IV & AV)")
-        t["def_pace"] = st.slider("Mindest-Tempo (Pace) Abwehr", 70, 99, int(t.get("def_pace", 88)))
-        t["def_playstyle"] = st.selectbox("Wunsch-PlayStyle Abwehr", ["Intercept", "Anticipate", "Bruiser", "Jockey", "Quick Step", "Long Ball Pass"], index=0)
-        
-        st.markdown("### 🧤 Torwart")
-        t["gk_pref"] = st.text_input("Vorgabe Torwart", value=t.get("gk_pref", "Mitspielender Torwart, gute Reflexe"))
-
-    with col_t2:
-        st.markdown("### ⚙️ Mittelfeld (ZDM / ZM / ZOM)")
-        t["mid_passing"] = st.slider("Mindest-Passwert Mittelfeld", 75, 99, int(t.get("mid_passing", 88)))
-        t["mid_wf"] = st.slider("Mindest-Sterne Schwacher Fuß (Mittelfeld)", 2, 5, int(t.get("mid_wf", 4)))
-        t["mid_playstyle"] = st.selectbox("Wunsch-PlayStyle Mittelfeld", ["Tiki Taka", "Incisive Pass", "Pinged Pass", "Intercept", "Press Proven", "Technical"], index=0)
-
-        st.markdown("### ⚔️ Angriff (Flügel & ST)")
-        t["att_pace"] = st.slider("Mindest-Tempo (Pace) Angriff", 80, 99, int(t.get("att_pace", 91)))
-        t["att_wf"] = st.slider("Mindest-Sterne Schwacher Fuß (Angriff)", 2, 5, int(t.get("att_wf", 4)))
-        t["att_playstyle"] = st.selectbox("Wunsch-PlayStyle Angriff", ["Finesse Shot", "Low Driven", "Quick Step", "Rapid", "Technical", "Power Shot", "Trickster"], index=0)
-
-    if st.button("💾 TAKTIK-PROFIL DAUERHAFT SPEICHERN"):
-        st.session_state.tactics = t
-        save_user_data(st.session_state.user, t, st.session_state.squad)
-        st.success("Taktik-Matrix erfolgreich in deinem privaten Profil gespeichert!")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-with tab2:
-    st.markdown("<div class='hud-card'>", unsafe_allow_html=True)
-    st.subheader("Dein aktuelles Ultimate Team einscannen")
-    
-    positions_map = {
-        "TW": "GK", "LV": "LB", "IV 1": "CB", "IV 2": "CB", "RV": "RB",
-        "ZM/ZDM 1": "CM|CDM", "ZM/ZDM 2": "CM|CDM", "ZOM/LM": "CAM|LM|LW",
-        "LF/LM": "LW|LM", "RF/RM": "RW|RM", "ST": "ST"
-    }
-    
-    player_list = ["-- Bitte Spieler wählen --"] + df_players['display_name'].tolist()
-    squad = st.session_state.squad
-    
-    cols = st.columns(2)
-    for idx, (slot_label, pos_filter) in enumerate(positions_map.items()):
-        with cols[idx % 2]:
-            saved_val = squad.get(slot_label, "-- Bitte Spieler wählen --")
-            default_idx = player_list.index(saved_val) if saved_val in player_list else 0
-            squad[slot_label] = st.selectbox(f"Position: {slot_label}", player_list, index=default_idx, key=f"sel_{slot_label}")
-
-    if st.button("💾 KADER SPEICHERN"):
-        st.session_state.squad = squad
-        save_user_data(st.session_state.user, st.session_state.tactics, squad)
-        st.success("Startelf im HUD gespeichert!")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-with tab3:
-    st.subheader("J.A.R.V.I.S. Taktik-Diagnose & Upgrade-Projektion")
-    
-    selected_entries = {k: v for k, v in st.session_state.squad.items() if v != "-- Bitte Spieler wählen --"}
-    
-    if len(selected_entries) < 11:
-        st.warning(f"Bitte wähle zuerst alle 11 Spieler im Tab '2. KADER-AUFSTELLUNG' aus (aktuell: {len(selected_entries)}/11).")
+# --- TOP NAVIGATION BAR ---
+col_nav1, col_nav2, col_nav3 = st.columns([3, 1.5, 1])
+with col_nav1:
+    st.markdown("### ⚡ TACTIX XI · UT Tactical HUD")
+with col_nav2:
+    if st.session_state.user:
+        st.markdown(f"<p style='text-align:right; color:#00FF88; padding-top:10px;'>● Agent: <b>{st.session_state.user}</b></p>", unsafe_allow_html=True)
     else:
-        team_rows = []
-        for slot, disp in selected_entries.items():
-            matched = df_players[df_players['display_name'] == disp]
-            if not matched.empty:
-                team_rows.append((slot, matched.iloc[0]))
+        st.markdown("<p style='text-align:right; color:#FFB800; padding-top:10px;'>● Gast-Modus</p>", unsafe_allow_html=True)
+with col_nav3:
+    if st.session_state.user:
+        if st.button("Abmelden"):
+            st.session_state.user = None
+            st.rerun()
+    else:
+        if st.button("➔ Anmelden"):
+            st.session_state.show_login = not st.session_state.show_login
+
+# --- LOGIN / REGISTRIERUNG PANEL (AUFKLAPPBAR) ---
+if st.session_state.show_login and st.session_state.user is None:
+    st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
+    l_col1, l_col2 = st.columns(2)
+    with l_col1:
+        st.subheader("Agenten-Login")
+        u_log = st.text_input("Username", key="u_log")
+        p_log = st.text_input("Passwort", type="password", key="p_log")
+        if st.button("Jetzt einloggen"):
+            res = login_user(u_log, p_log)
+            if res:
+                st.session_state.user = u_log
+                st.session_state.tactics = json.loads(res[0])
+                st.session_state.squad = json.loads(res[1])
+                st.session_state.show_login = False
+                st.rerun()
+            else:
+                st.error("Login fehlgeschlagen.")
+    with l_col2:
+        st.subheader("Neues Profil registrieren")
+        u_reg = st.text_input("Neuer Username", key="u_reg")
+        p_reg = st.text_input("Neues Passwort", type="password", key="p_reg")
+        if st.button("Account erstellen"):
+            if u_reg and p_reg and register_user(u_reg, p_reg):
+                st.success("Account erstellt! Du kannst dich jetzt links einloggen.")
+            else:
+                st.error("Name vergeben oder Felder leer.")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+# --- HAUPT-TABS WIE IM GOOGLE AI STUDIO ---
+tab_taktik, tab_kader, tab_analyse, tab_db = st.tabs([
+    "FC IQ Taktik",
+    "Team-Kader",
+    "KI-Analyse & Upgrades",
+    "Spieler-Datenbank"
+])
+
+# ==========================================
+# TAB 1: FC IQ TAKTIK & 3D HOLOGRAMM FELD
+# ==========================================
+with tab_taktik:
+    t = st.session_state.tactics
+    st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
+    head_c1, head_c2 = st.columns([3, 1])
+    with head_c1:
+        status_txt = f"Verbunden als {st.session_state.user}" if st.session_state.user else "Gast-Modus — zum dauerhaften Speichern in der Datenbank ist eine Anmeldung nötig"
+        st.markdown(f"**FC IQ Taktik-Labor**  \n<span style='color:#88B3A0; font-size:13px;'>{status_txt}</span>", unsafe_allow_html=True)
+    with head_c2:
+        if st.button("💾 Profil speichern", use_container_width=True):
+            if st.session_state.user:
+                save_user_data(st.session_state.user, t, st.session_state.squad)
+                st.success("Gespeichert!")
+            else:
+                st.warning("Bitte oben rechts anmelden zum Speichern.")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    col_left, col_right = st.columns([1.15, 1])
+
+    # LINKE SPALTE: GRUNDEINSTELLUNGEN
+    with col_left:
+        st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
+        t["profile_name"] = st.text_input("Taktik-Vorlagenname", value=t.get("profile_name", "FC 27 Meta 4-2-1-3"))
         
-        t = st.session_state.tactics
-        score = 100
-        strengths = []
-        weaknesses = []
+        formations = ["4-2-1-3", "4-4-2", "4-4-2 (2)", "4-4-1-1 (2)", "4-2-3-1", "4-3-3 (4)", "4-1-2-1-2 (2)", "3-5-2"]
+        curr_f = t.get("formation", "4-2-1-3")
+        t["formation"] = st.selectbox("Grundformation (FC Ultimate Team)", formations, index=formations.index(curr_f) if curr_f in formations else 0)
         
-        leagues = [r['league'] for _, r in team_rows if r['league'] != 'Icons']
-        if len(set(leagues)) > 3:
-            score -= 10
+        buildups = ["Ausgeglichen", "Konter", "Kurzpassspiel"]
+        curr_b = t.get("buildup", "Konter")
+        t["buildup"] = st.radio("Aufbauspiel (Build-Up Style)", buildups, index=buildups.index(curr_b) if curr_b in buildups else 1, horizontal=True)
+        
+        def_styles = ["Tief", "Ausgeglichen", "Hoch", "Aggressiv"]
+        curr_d = t.get("def_style", "Hoch")
+        t["def_style"] = st.radio("Defensivstil", def_styles, index=def_styles.index(curr_d) if curr_d in def_styles else 2, horizontal=True)
+        
+        t["def_depth"] = st.slider("Exakte Defensiv-Tiefe", 1, 100, int(t.get("def_depth", 70)))
+        t["notes"] = st.text_input("Zusätzliche Taktik-Notiz (optional)", value=t.get("notes", ""), placeholder="z. B. Außenverteidiger bleiben hinten, ZOM sucht freie Räume...")
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    # RECHTE SPALTE: 3D-HOLOGRAMM TAKTIKFELD
