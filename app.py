@@ -6,7 +6,6 @@ from supabase import create_client, Client
 
 st.set_page_config(page_title="TACTIX XI · UT Tactical HUD", page_icon="⚡", layout="wide")
 
-# --- SUPABASE VERBINDUNG ---
 @st.cache_resource
 def init_supabase() -> Client:
     url = st.secrets["SUPABASE_URL"]
@@ -19,7 +18,6 @@ except Exception as e:
     st.error("Bitte hinterlege SUPABASE_URL und SUPABASE_KEY in den Streamlit Secrets! Details: " + str(e))
     st.stop()
 
-# --- SMARAGDGRÜN / HOLOGRAMM HUD DESIGN ---
 st.markdown("""
 <style>
     .stApp {
@@ -113,7 +111,6 @@ def save_user_data(username, tactics, squad):
         "squad": squad
     }).eq("username", username).execute()
 
-# --- SESSION STATE ---
 if "user" not in st.session_state:
     st.session_state.user = None
 if "tactics" not in st.session_state:
@@ -135,7 +132,6 @@ except Exception as e:
     st.error(f"Fehler beim Laden der 'spieler.csv': {e}")
     st.stop()
 
-# --- TOP NAVIGATION BAR ---
 col_nav1, col_nav2, col_nav3 = st.columns([3, 1.5, 1])
 with col_nav1:
     st.markdown("### ⚡ TACTIX XI · UT Tactical HUD")
@@ -153,7 +149,6 @@ with col_nav3:
         if st.button("➔ Anmelden"):
             st.session_state.show_login = not st.session_state.show_login
 
-# --- LOGIN / REGISTRIERUNG PANEL ---
 if st.session_state.show_login and st.session_state.user is None:
     st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
     l_col1, l_col2 = st.columns(2)
@@ -182,7 +177,6 @@ if st.session_state.show_login and st.session_state.user is None:
                 st.error("Name bereits vergeben oder Felder leer.")
     st.markdown("</div>", unsafe_allow_html=True)
 
-# --- HAUPT-TABS ---
 tab_taktik, tab_kader, tab_analyse, tab_db = st.tabs([
     "FC IQ Taktik",
     "Team-Kader",
@@ -227,7 +221,8 @@ with tab_taktik:
         st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
         st.markdown(f"**3D-Hologramm Taktikfeld `{t['formation']}` · `{t['buildup']}`**")
         r = t["roles"]
-        pitch_html = f"""
-        <div style="perspective: 600px; padding: 10px 0;">
-          <div style="transform: rotateX(22deg); background: radial-gradient(circle at center, rgba(0,255,136,0.14) 0%, rgba(3,15,10,0.95) 85%); border: 2px solid rgba(0,255,136,0.5); border-radius: 12px; padding: 16px; box-shadow: 0 15px 30px rgba(0,255,136,0.15); text-align: center;">
-            <div style="display:flex; justify-content:space-around; margin-bottom:18px;">
+        def node_box(pos_code, role_name):
+            return f"<div style='border:1px solid #00FF88; background:rgba(0,40,25,0.85); border-radius:14px; padding:4px 8px; font-size:11px; color:#E2F8EE; min-width:75px;'><b>{pos_code}</b><br><span style='color:#00FF88; font-size:10px;'>{role_name}</span></div>"
+
+        row_att = f"<div style='display:flex; justify-content:space-around; margin-bottom:14px;'>{node_box('LF', r['LF']['role'])}{node_box('ST', r['ST']['role'])}{node_box('RF', r['RF']['role'])}</div>"
+        row_cam = f"<div style='display:flex; justify-content:center; margin-bottom:14px;'>{node_box('ZOM', r['ZOM']['role'])}</div>"
