@@ -1,10 +1,23 @@
 import streamlit as st
 import pandas as pd
-import sqlite3
 import hashlib
 import json
+from supabase import create_client, Client
 
 st.set_page_config(page_title="TACTIX XI · UT Tactical HUD", page_icon="⚡", layout="wide")
+
+# --- SUPABASE VERBINDUNG ---
+@st.cache_resource
+def init_supabase() -> Client:
+    url = st.secrets["SUPABASE_URL"]
+    key = st.secrets["SUPABASE_KEY"]
+    return create_client(url, key)
+
+try:
+    supabase = init_supabase()
+except Exception as e:
+    st.error("Bitte hinterlege SUPABASE_URL und SUPABASE_KEY in den Streamlit Secrets! Details: " + str(e))
+    st.stop()
 
 # --- SMARAGDGRÜN / HOLOGRAMM HUD DESIGN ---
 st.markdown("""
@@ -24,16 +37,6 @@ st.markdown("""
         padding: 18px;
         box-shadow: 0 0 20px rgba(0, 255, 136, 0.08);
         margin-bottom: 16px;
-    }
-    .hud-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 12px 20px;
-        background: rgba(5, 16, 12, 0.95);
-        border-bottom: 1px solid rgba(0, 255, 136, 0.4);
-        border-radius: 8px;
-        margin-bottom: 20px;
     }
     .hud-warn {
         background: rgba(40, 28, 5, 0.8);
@@ -58,24 +61,8 @@ st.markdown("""
         background: #00FF88;
         box-shadow: 0 0 15px rgba(0, 255, 136, 0.6);
     }
-    div[data-testid="stMetricValue"] {
-        color: #00FF88 !important;
-    }
 </style>
 """, unsafe_allow_html=True)
-
-# --- DATENBANK ---
-def init_db():
-    conn = sqlite3.connect("tactix_xi.db")
-    c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS users (
-                    username TEXT PRIMARY KEY,
-                    password TEXT,
-                    tactics TEXT,
-                    squad TEXT
-                )''')
-    conn.commit()
-    conn.close()
 
 def hash_pw(pw):
     return hashlib.sha256(pw.encode()).hexdigest()
@@ -103,35 +90,30 @@ DEFAULT_TACTICS = {
 }
 
 def register_user(username, password):
-    conn = sqlite3.connect("tactix_xi.db")
-    c = conn.cursor()
-    try:
-        c.execute("INSERT INTO users VALUES (?, ?, ?, ?)", (username, hash_pw(password), json.dumps(DEFAULT_TACTICS), json.dumps({})))
-        conn.commit()
-        return True
-    except sqlite3.IntegrityError:
+    existing = supabase.table("users").select("username").eq("username", username).execute()
+    if existing.data:
         return False
-    finally:
-        conn.close()
+    supabase.table("users").insert({
+        "username": username,
+        "password": hash_pw(password),
+        "tactics": DEFAULT_TACTICS,
+        "squad": {}
+    }).execute()
+    return True
 
 def login_user(username, password):
-    conn = sqlite3.connect("tactix_xi.db")
-    c = conn.cursor()
-    c.execute("SELECT tactics, squad FROM users WHERE username=? AND password=?", (username, hash_pw(password)))
-    row = c.fetchone()
-    conn.close()
-    return row
+    res = supabase.table("users").select("tactics, squad").eq("username", username).eq("password", hash_pw(password)).execute()
+    if res.data:
+        return res.data[0]["tactics"], res.data[0]["squad"]
+    return None
 
 def save_user_data(username, tactics, squad):
-    conn = sqlite3.connect("tactix_xi.db")
-    c = conn.cursor()
-    c.execute("UPDATE users SET tactics=?, squad=? WHERE username=?", (json.dumps(tactics), json.dumps(squad), username))
-    conn.commit()
-    conn.close()
+    supabase.table("users").update({
+        "tactics": tactics,
+        "squad": squad
+    }).eq("username", username).execute()
 
-init_db()
-
-# --- SESSION STATE INITIALISIERUNG (GAST-MODUS & LOGIN) ---
+# --- SESSION STATE ---
 if "user" not in st.session_state:
     st.session_state.user = None
 if "tactics" not in st.session_state:
@@ -159,7 +141,7 @@ with col_nav1:
     st.markdown("### ⚡ TACTIX XI · UT Tactical HUD")
 with col_nav2:
     if st.session_state.user:
-        st.markdown(f"<p style='text-align:right; color:#00FF88; padding-top:10px;'>● Agent: <b>{st.session_state.user}</b></p>", unsafe_allow_html=True)
+        st.markdown(f"<p style='text-align:right; color:#00FF88; padding-top:10px;'>● Agent: <b>{st.session_state.user}</b> (Cloud aktiv)</p>", unsafe_allow_html=True)
     else:
         st.markdown("<p style='text-align:right; color:#FFB800; padding-top:10px;'>● Gast-Modus</p>", unsafe_allow_html=True)
 with col_nav3:
@@ -171,7 +153,7 @@ with col_nav3:
         if st.button("➔ Anmelden"):
             st.session_state.show_login = not st.session_state.show_login
 
-# --- LOGIN / REGISTRIERUNG PANEL (AUFKLAPPBAR) ---
+# --- LOGIN / REGISTRIERUNG PANEL ---
 if st.session_state.show_login and st.session_state.user is None:
     st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
     l_col1, l_col2 = st.columns(2)
@@ -183,24 +165,24 @@ if st.session_state.show_login and st.session_state.user is None:
             res = login_user(u_log, p_log)
             if res:
                 st.session_state.user = u_log
-                st.session_state.tactics = json.loads(res[0])
-                st.session_state.squad = json.loads(res[1])
+                st.session_state.tactics = res[0]
+                st.session_state.squad = res[1]
                 st.session_state.show_login = False
                 st.rerun()
             else:
-                st.error("Login fehlgeschlagen.")
+                st.error("Login fehlgeschlagen: Username oder Passwort falsch.")
     with l_col2:
         st.subheader("Neues Profil registrieren")
         u_reg = st.text_input("Neuer Username", key="u_reg")
         p_reg = st.text_input("Neues Passwort", type="password", key="p_reg")
         if st.button("Account erstellen"):
             if u_reg and p_reg and register_user(u_reg, p_reg):
-                st.success("Account erstellt! Du kannst dich jetzt links einloggen.")
+                st.success("Account dauerhaft erstellt! Du kannst dich jetzt links einloggen.")
             else:
-                st.error("Name vergeben oder Felder leer.")
+                st.error("Name bereits vergeben oder Felder leer.")
     st.markdown("</div>", unsafe_allow_html=True)
 
-# --- HAUPT-TABS WIE IM GOOGLE AI STUDIO ---
+# --- HAUPT-TABS ---
 tab_taktik, tab_kader, tab_analyse, tab_db = st.tabs([
     "FC IQ Taktik",
     "Team-Kader",
@@ -208,46 +190,44 @@ tab_taktik, tab_kader, tab_analyse, tab_db = st.tabs([
     "Spieler-Datenbank"
 ])
 
-# ==========================================
-# TAB 1: FC IQ TAKTIK & 3D HOLOGRAMM FELD
-# ==========================================
 with tab_taktik:
     t = st.session_state.tactics
     st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
     head_c1, head_c2 = st.columns([3, 1])
     with head_c1:
-        status_txt = f"Verbunden als {st.session_state.user}" if st.session_state.user else "Gast-Modus — zum dauerhaften Speichern in der Datenbank ist eine Anmeldung nötig"
+        status_txt = f"Verbunden als {st.session_state.user} (Dauerhafte Cloud-Speicherung aktiv)" if st.session_state.user else "Gast-Modus — zum dauerhaften Speichern bitte oben rechts anmelden"
         st.markdown(f"**FC IQ Taktik-Labor**  \n<span style='color:#88B3A0; font-size:13px;'>{status_txt}</span>", unsafe_allow_html=True)
     with head_c2:
         if st.button("💾 Profil speichern", use_container_width=True):
             if st.session_state.user:
                 save_user_data(st.session_state.user, t, st.session_state.squad)
-                st.success("Gespeichert!")
+                st.success("Dauerhaft gespeichert!")
             else:
                 st.warning("Bitte oben rechts anmelden zum Speichern.")
     st.markdown("</div>", unsafe_allow_html=True)
 
     col_left, col_right = st.columns([1.15, 1])
-
-    # LINKE SPALTE: GRUNDEINSTELLUNGEN
     with col_left:
         st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
         t["profile_name"] = st.text_input("Taktik-Vorlagenname", value=t.get("profile_name", "FC 27 Meta 4-2-1-3"))
-        
         formations = ["4-2-1-3", "4-4-2", "4-4-2 (2)", "4-4-1-1 (2)", "4-2-3-1", "4-3-3 (4)", "4-1-2-1-2 (2)", "3-5-2"]
         curr_f = t.get("formation", "4-2-1-3")
         t["formation"] = st.selectbox("Grundformation (FC Ultimate Team)", formations, index=formations.index(curr_f) if curr_f in formations else 0)
-        
         buildups = ["Ausgeglichen", "Konter", "Kurzpassspiel"]
         curr_b = t.get("buildup", "Konter")
         t["buildup"] = st.radio("Aufbauspiel (Build-Up Style)", buildups, index=buildups.index(curr_b) if curr_b in buildups else 1, horizontal=True)
-        
         def_styles = ["Tief", "Ausgeglichen", "Hoch", "Aggressiv"]
         curr_d = t.get("def_style", "Hoch")
         t["def_style"] = st.radio("Defensivstil", def_styles, index=def_styles.index(curr_d) if curr_d in def_styles else 2, horizontal=True)
-        
         t["def_depth"] = st.slider("Exakte Defensiv-Tiefe", 1, 100, int(t.get("def_depth", 70)))
-        t["notes"] = st.text_input("Zusätzliche Taktik-Notiz (optional)", value=t.get("notes", ""), placeholder="z. B. Außenverteidiger bleiben hinten, ZOM sucht freie Räume...")
+        t["notes"] = st.text_input("Zusätzliche Taktik-Notiz (optional)", value=t.get("notes", ""), placeholder="z. B. Außenverteidiger bleiben hinten...")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # RECHTE SPALTE: 3D-HOLOGRAMM TAKTIKFELD
+    with col_right:
+        st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
+        st.markdown(f"**3D-Hologramm Taktikfeld `{t['formation']}` · `{t['buildup']}`**")
+        r = t["roles"]
+        pitch_html = f"""
+        <div style="perspective: 600px; padding: 10px 0;">
+          <div style="transform: rotateX(22deg); background: radial-gradient(circle at center, rgba(0,255,136,0.14) 0%, rgba(3,15,10,0.95) 85%); border: 2px solid rgba(0,255,136,0.5); border-radius: 12px; padding: 16px; box-shadow: 0 15px 30px rgba(0,255,136,0.15); text-align: center;">
+            <div style="display:flex; justify-content:space-around; margin-bottom:18px;">
