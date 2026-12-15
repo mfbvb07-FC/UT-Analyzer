@@ -1,5 +1,6 @@
 streamlit
 pandas
 supabase
+opencv-python-headless
 rapidocr-onnxruntime
 Pillow
