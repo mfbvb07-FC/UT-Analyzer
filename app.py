@@ -4,18 +4,15 @@ import sqlite3
 import hashlib
 import json
 
-# --- SEITEN-KONFIGURATION & TONY STARK HUD DESIGN ---
 st.set_page_config(page_title="J.A.R.V.I.S. UT Tactical HUD", page_icon="⚡", layout="wide")
 
 st.markdown("""
 <style>
-    /* Futuristischer Dark Mode */
     .stApp {
         background-color: #050A14;
         color: #E0F7FA;
         font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     }
-    /* Hologramm-Karten */
     .hud-card {
         background: rgba(10, 25, 47, 0.75);
         border: 1px solid #00F0FF;
@@ -45,13 +42,9 @@ st.markdown("""
         border-radius: 8px;
         box-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
     }
-    .stButton>button:hover {
-        box-shadow: 0 0 20px rgba(0, 240, 255, 0.8);
-    }
 </style>
 """, unsafe_allow_html=True)
 
-# --- DATENBANK FÜR PRIVATE LOGINS & TAKTIK-PROFILE ---
 def init_db():
     conn = sqlite3.connect("jarvis_ut.db")
     c = conn.cursor()
@@ -109,20 +102,18 @@ def save_user_data(username, tactics, squad):
 
 init_db()
 
-# --- SPIELER-DATENBANK LADEN ---
 @st.cache_data
 def load_players():
     df = pd.read_csv("spieler.csv")
-    df['display_name'] = df['player_name'] + " (" + df['overall'].astype(str) + " | " + df['rarity'].fillna('') + " | " + df['positions'].fillna('') + ")"
+    df['display_name'] = df['player_name'].astype(str) + " (" + df['overall'].astype(str) + " | " + df['rarity'].fillna('').astype(str) + " | " + df['positions'].fillna('').astype(str) + ")"
     return df
 
 try:
     df_players = load_players()
 except Exception as e:
-    st.error(f"Fehler beim Laden der 'spieler.csv'. Liegt sie im gleichen Ordner? Details: {e}")
+    st.error(f"Fehler beim Laden der 'spieler.csv'. Details: {e}")
     st.stop()
 
-# --- LOGIN-BEREICH ---
 if "user" not in st.session_state:
     st.session_state.user = None
 
@@ -159,7 +150,6 @@ if st.session_state.user is None:
         st.markdown("</div>", unsafe_allow_html=True)
     st.stop()
 
-# --- HAUPT-HUD (EINGELOGGT) ---
 col_head1, col_head2 = st.columns([4, 1])
 with col_head1:
     st.markdown(f"<h1>⚡ J.A.R.V.I.S. TACTICAL HUD // AGENT: {st.session_state.user.upper()}</h1>", unsafe_allow_html=True)
@@ -170,7 +160,6 @@ with col_head2:
 
 tab1, tab2, tab3 = st.tabs(["1. TAKTIK-VORLIEBEN", "2. KADER-AUFSTELLUNG", "3. J.A.R.V.I.S. ANALYSE & UPGRADES"])
 
-# --- TAB 1: TAKTIK-VORLIEBEN ---
 with tab1:
     st.markdown("<div class='hud-card'>", unsafe_allow_html=True)
     st.subheader("Reale Taktik-Vorgaben pro Mannschaftsteil definieren")
@@ -209,7 +198,6 @@ with tab1:
         st.success("Taktik-Matrix erfolgreich in deinem privaten Profil gespeichert!")
     st.markdown("</div>", unsafe_allow_html=True)
 
-# --- TAB 2: KADER-AUFSTELLUNG ---
 with tab2:
     st.markdown("<div class='hud-card'>", unsafe_allow_html=True)
     st.subheader("Dein aktuelles Ultimate Team einscannen")
@@ -236,7 +224,6 @@ with tab2:
         st.success("Startelf im HUD gespeichert!")
     st.markdown("</div>", unsafe_allow_html=True)
 
-# --- TAB 3: ANALYSE & UPGRADES ---
 with tab3:
     st.subheader("J.A.R.V.I.S. Taktik-Diagnose & Upgrade-Projektion")
     
@@ -247,3 +234,15 @@ with tab3:
     else:
         team_rows = []
         for slot, disp in selected_entries.items():
+            matched = df_players[df_players['display_name'] == disp]
+            if not matched.empty:
+                team_rows.append((slot, matched.iloc[0]))
+        
+        t = st.session_state.tactics
+        score = 100
+        strengths = []
+        weaknesses = []
+        
+        leagues = [r['league'] for _, r in team_rows if r['league'] != 'Icons']
+        if len(set(leagues)) > 3:
+            score -= 10
