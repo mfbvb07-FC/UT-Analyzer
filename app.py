@@ -2,20 +2,26 @@ import streamlit as st
 import pandas as pd
 import hashlib
 import json
+import difflib
+import numpy as np
+from PIL import Image
+from rapidocr_onnxruntime import RapidOCR
 from supabase import create_client, Client
 
 st.set_page_config(page_title="TACTIX XI · UT Tactical HUD", page_icon="⚡", layout="wide")
 
 @st.cache_resource
 def init_supabase() -> Client:
-    url = st.secrets["SUPABASE_URL"]
-    key = st.secrets["SUPABASE_KEY"]
-    return create_client(url, key)
+    return create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
+
+@st.cache_resource
+def init_ocr():
+    return RapidOCR()
 
 try:
     supabase = init_supabase()
 except Exception as e:
-    st.error("Bitte hinterlege SUPABASE_URL und SUPABASE_KEY in den Streamlit Secrets! Details: " + str(e))
+    st.error("Supabase Secrets fehlen: " + str(e))
     st.stop()
 
 st.markdown("""
@@ -106,10 +112,7 @@ def login_user(username, password):
     return None
 
 def save_user_data(username, tactics, squad):
-    supabase.table("users").update({
-        "tactics": tactics,
-        "squad": squad
-    }).eq("username", username).execute()
+    supabase.table("users").update({"tactics": tactics, "squad": squad}).eq("username", username).execute()
 
 if "user" not in st.session_state:
     st.session_state.user = None
@@ -126,12 +129,9 @@ def load_players():
     df['display_name'] = df['player_name'].astype(str) + " (" + df['overall'].astype(str) + " | " + df['rarity'].fillna('').astype(str) + " | " + df['positions'].fillna('').astype(str) + ")"
     return df
 
-try:
-    df_players = load_players()
-except Exception as e:
-    st.error(f"Fehler beim Laden der 'spieler.csv': {e}")
-    st.stop()
+df_players = load_players()
 
+# --- TOP NAVIGATION ---
 col_nav1, col_nav2, col_nav3 = st.columns([3, 1.5, 1])
 with col_nav1:
     st.markdown("### ⚡ TACTIX XI · UT Tactical HUD")
@@ -184,6 +184,9 @@ tab_taktik, tab_kader, tab_analyse, tab_db = st.tabs([
     "Spieler-Datenbank"
 ])
 
+# ==========================================
+# TAB 1: FC IQ TAKTIK & 3D HOLOGRAMM FELD
+# ==========================================
 with tab_taktik:
     t = st.session_state.tactics
     st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
@@ -225,4 +228,3 @@ with tab_taktik:
             return f"<div style='border:1px solid #00FF88; background:rgba(0,40,25,0.85); border-radius:14px; padding:4px 8px; font-size:11px; color:#E2F8EE; min-width:75px;'><b>{pos_code}</b><br><span style='color:#00FF88; font-size:10px;'>{role_name}</span></div>"
 
         row_att = f"<div style='display:flex; justify-content:space-around; margin-bottom:14px;'>{node_box('LF', r['LF']['role'])}{node_box('ST', r['ST']['role'])}{node_box('RF', r['RF']['role'])}</div>"
-        row_cam = f"<div style='display:flex; justify-content:center; margin-bottom:14px;'>{node_box('ZOM', r['ZOM']['role'])}</div>"
