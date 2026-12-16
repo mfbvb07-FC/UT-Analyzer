@@ -24,7 +24,6 @@ st.markdown("""
 <style>
 .stApp { background-color: #030A07; color: #E2F8EE; }
 .hud-box { background: rgba(7, 20, 15, 0.9); border: 1px solid #00FF88; border-radius: 10px; padding: 16px; margin-bottom: 14px; }
-.hud-warn { background: rgba(45, 30, 5, 0.9); border: 1px solid #FFB800; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
 h1, h2, h3, h4 { color: #00FF88 !important; }
 .stButton>button { background: #00E676; color: #030A07 !important; font-weight: bold; border-radius: 6px; }
 </style>
@@ -76,6 +75,8 @@ if "squad" not in st.session_state:
     st.session_state.squad = {}
 if "show_login" not in st.session_state:
     st.session_state.show_login = False
+
+
 
 @st.cache_data(ttl=60)
 def load_players():
