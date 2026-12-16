@@ -210,3 +210,147 @@ with tab_kader:
         img = Image.open(uploaded_img).convert("RGB")
         ci1.image(img, caption="Hochgeladener Kader", use_container_width=True)
         with ci2:
+            if st.button("🔍 Screenshot jetzt scannen & Spieler zuweisen"):
+                with st.spinner("Scanne Spielerkarten..."):
+                    ocr = init_ocr()
+                    result, _ = ocr(np.array(img))
+                    raw_words = []
+                    if result:
+                        for item in result:
+                            txt = str(item[1]).strip()
+                            if len(txt) >= 3 and not txt.isdigit():
+                                raw_words.append(txt)
+                    db_names = df_players["player_name"].astype(str).tolist()
+                    db_low = [n.lower() for n in db_names]
+                    found = []
+                    ignore = {"chemie", "chemistry", "squad", "kader", "bank", "reserven", "st", "lf", "rf", "zom", "zdm", "zm", "lv", "rv", "iv", "tw", "gk", "cb", "lb", "rb", "cm", "cam", "lw", "rw"}
+
+                    for w in raw_words:
+                        wl = w.lower()
+                        if wl in ignore:
+                            continue
+                        m = df_players[df_players["player_name"].str.lower().str.contains(wl, regex=False, na=False)]
+                        if not m.empty:
+                            disp = m.sort_values(by="overall", ascending=False).iloc[0]["display_name"]
+                            if disp not in found:
+                                found.append(disp)
+                        else:
+                            cl = difflib.get_close_matches(wl, db_low, n=1, cutoff=0.78)
+                            if cl:
+                                disp = df_players.iloc[db_low.index(cl[0])]["display_name"]
+                                if disp not in found:
+                                    found.append(disp)
+
+                    if found:
+                        st.success(f"{len(found)} Spieler erkannt!")
+                        slots = ["TW", "LV", "LIV", "RIV", "RV", "LZDM", "RZDM", "ZOM", "LF", "ST", "RF"]
+                        unassigned = list(found)
+                        hints = {"TW": ["GK"], "LV": ["LB"], "LIV": ["CB"], "RIV": ["CB"], "RV": ["RB"], "LZDM": ["CDM", "CM"], "RZDM": ["CDM", "CM"], "ZOM": ["CAM", "CM"], "LF": ["LW", "LM"], "ST": ["ST", "CF"], "RF": ["RW", "RM"]}
+                        new_sq = dict(st.session_state.squad)
+                        for s in slots:
+                            for pd_name in list(unassigned):
+                                p_pos = str(df_players[df_players["display_name"] == pd_name].iloc[0]["positions"])
+                                if any(h in p_pos for h in hints[s]):
+                                    new_sq[s] = pd_name
+                                    unassigned.remove(pd_name)
+                                    break
+                        for s in slots:
+                            if new_sq.get(s, "-- Bitte Spieler wählen --") == "-- Bitte Spieler wählen --" and unassigned:
+                                new_sq[s] = unassigned.pop(0)
+                        st.session_state.squad = new_sq
+                        st.rerun()
+                    else:
+                        st.warning("Keine Spielernamen erkannt – bitte unten manuell auswählen.")
+
+    st.markdown("---")
+    st.subheader("Startelf prüfen & anpassen (11 Positionen)")
+    slots = ["TW", "LV", "LIV", "RIV", "RV", "LZDM", "RZDM", "ZOM", "LF", "ST", "RF"]
+    plist = ["-- Bitte Spieler wählen --"] + df_players["display_name"].tolist()
+    squad = st.session_state.squad
+    sc = st.columns(2)
+    for i, s in enumerate(slots):
+        with sc[i % 2]:
+            wu = st.session_state.tactics["roles"][s]
+            sv = squad.get(s, "-- Bitte Spieler wählen --")
+            squad[s] = st.selectbox(f"{s} ({wu['role']} · {wu['fam']})", plist, index=plist.index(sv) if sv in plist else 0, key=f"sq_{s}")
+
+    if st.button("💾 Startelf speichern"):
+        st.session_state.squad = squad
+        if st.session_state.user:
+            save_user_data(st.session_state.user, st.session_state.tactics, squad)
+            st.success("Kader dauerhaft gespeichert!")
+        else:
+            st.info("Für diese Sitzung übernommen.")
+
+with tab_analyse:
+    sel = {k: v for k, v in st.session_state.squad.items() if v != "-- Bitte Spieler wählen --"}
+    if len(sel) < 11:
+        st.warning(f"Bitte zuerst alle 11 Spieler im Tab 'Team-Kader' auswählen oder scannen ({len(sel)}/11).")
+    else:
+        t = st.session_state.tactics
+        team_data = [(s, df_players[df_players["display_name"] == d].iloc[0]) for s, d in sel.items() if not df_players[df_players["display_name"] == d].empty]
+        score = 100
+        strengths, weaknesses = [], []
+
+        for s, r in team_data:
+            req = t["roles"][s]
+            rs = str(r["fc_iq_roles"])
+            if req["fam"] == "Role++" and "++" not in rs:
+                score -= 5
+                weaknesses.append((s, f"{r['player_name']} hat keine Role++ für {req['role']}.", r))
+            elif req["fam"] == "Role+" and "+" not in rs:
+                score -= 4
+                weaknesses.append((s, f"{r['player_name']} fehlt Role+ auf {s}.", r))
+            else:
+                strengths.append(f"{r['player_name']} ({s}) erfüllt {req['fam']}.")
+
+            if t["def_style"] in ["Hoch", "Aggressiv"] and s in ["LV", "LIV", "RIV", "RV"] and r["face_pace"] < 84:
+                score -= 5
+                weaknesses.append((s, f"{r['player_name']} ({int(r['face_pace'])} Tempo) ist zu langsam für hohe Abwehrlinie.", r))
+            if t["buildup"] == "Konter" and s in ["LF", "ST", "RF"] and r["face_pace"] < 89:
+                score -= 5
+                weaknesses.append((s, f"{r['player_name']} ({int(r['face_pace'])} Tempo) ist zu langsam für Konterspiel.", r))
+
+        score = max(20, min(100, score))
+        st.success(f"TAKTIK-SYNCHRONISATION: {score} %")
+
+        ca1, ca2 = st.columns(2)
+        with ca1:
+            st.markdown("#### ✅ System-Stärken")
+            for st_txt in strengths[:6]:
+                st.info(f"⚡ {st_txt}")
+        with ca2:
+            st.markdown("#### ⚠️ Taktische Schwachstellen")
+            for s, msg, _ in weaknesses[:6]:
+                st.warning(f"[{s}] {msg}")
+
+        st.markdown("### 🚀 Empfohlene FC 27 Upgrades")
+        seen = set()
+        for s, msg, cp in weaknesses:
+            if s in seen:
+                continue
+            seen.add(s)
+            pt = str(cp["positions"]).split(",")[0].strip()
+            rf = "++" if t["roles"][s]["fam"] == "Role++" else "+"
+            cands = df_players[
+                (df_players["positions"].str.contains(pt, na=False)) &
+                (df_players["fc_iq_roles"].str.contains(rf, regex=False, na=False)) &
+                ((df_players["league"] == cp["league"]) | (df_players["nation"] == cp["nation"]) | (df_players["league"] == "Icons")) &
+                (df_players["player_name"] != cp["player_name"]) &
+                (df_players["overall"] >= cp["overall"])
+            ].sort_values(by="overall", ascending=False).head(3)
+
+            st.markdown(f"**Upgrade für {s} (ersetzt {cp['player_name']}):**")
+            for _, up in cands.iterrows():
+                st.write(f"🔹 **{up['player_name']}** ({up['overall']} OVR | {up['rarity']}) – Tempo: {int(up['face_pace'])}, Pass: {int(up['face_passing'])}, WF: {int(up['weak_foot'])}★")
+
+with tab_db:
+    st.subheader("FC 27 Spieler-Datenbank")
+    sq = st.text_input("Suche nach Spieler, Liga, Nation oder PlayStyle+")
+    cols_show = ["player_name", "overall", "rarity", "positions", "league", "nation", "face_pace", "face_shooting", "face_passing", "weak_foot", "playstyles_plus", "fc_iq_roles"]
+    if sq:
+        mask = df_players.apply(lambda row: sq.lower() in str(row.values).lower(), axis=1)
+        st.dataframe(df_players[mask][cols_show].head(50), use_container_width=True)
+    else:
+        st.dataframe(df_players[cols_show].head(30), use_container_width=True)
+
