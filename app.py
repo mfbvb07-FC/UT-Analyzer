@@ -392,32 +392,6 @@ with tab_taktik:
                     st.session_state.club_players = list(club_set)
                     st.success(f"{len(st.session_state.club_players)} Vereinsspieler gespeichert!")
 
-        with u2:
-            up_roles = st.file_uploader("2. FC IQ Rollen-Screenshot", type=["png", "jpg", "jpeg", "webp"], key="up_r")
-            if up_roles and st.button("🔍 Rollen jetzt einlesen"):
-                with st.spinner("Lese Rollen..."):
-                    ocr = init_ocr()
-                    res_r, _ = ocr(np.array(Image.open(up_roles).convert("RGB")))
-                    st.session_state.scanned_roles = [str(tx).strip() for _, tx, _ in (res_r or []) if len(str(tx).strip()) >= 3]
-                    st.success("Rollen erkannt!")
-            if st.session_state.scanned_roles:
-                st.caption("Erkannt: " + " · ".join(st.session_state.scanned_roles[:10]))
-
-        with u3:
-            up_club = st.file_uploader("3. Verein / Bank Screenshots", type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True, key="up_c")
-            if up_club and st.button("🔍 Vereinsspieler einlesen"):
-                with st.spinner("Scanne Verein..."):
-                    ocr = init_ocr()
-                    df_curr = load_players()
-                    club_set = set(st.session_state.club_players)
-                    for f_img in up_club:
-                        res_c, _ = ocr(np.array(Image.open(f_img).convert("RGB")))
-                        boxes = [(sum(p[0] for p in c)/4.0, sum(p[1] for p in c)/4.0, str(tx).strip()) for c, tx, _ in (res_c or [])]
-                        for _, _, disp in match_player_from_ocr(boxes, df_curr):
-                            club_set.add(disp)
-                    st.session_state.club_players = list(club_set)
-                    st.success(f"{len(st.session_state.club_players)} Vereinsspieler gespeichert!")
-
     col_l, col_r = st.columns([1.05, 1.15])
     with col_l:
         t["profile_name"] = st.text_input("Taktik-Vorlagenname", value=t.get("profile_name", "FC 27 Meta 4-2-1-3"))
