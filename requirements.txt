@@ -4,3 +4,4 @@ supabase
 opencv-python-headless
 rapidocr-onnxruntime
 Pillow
+requests
