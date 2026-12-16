@@ -162,9 +162,85 @@ with tab_taktik:
         t["notes"] = st.text_input("Taktik-Notiz", value=t.get("notes", ""))
 
     with col_r:
-        st.markdown(f"**Hologramm Taktikfeld `{t['formation']}` · `{t['buildup']}`**")
+        st.markdown(f"**3D-Hologramm Taktiktafel `{t['formation']}` (Karten per Maus verschiebbar!)**")
+        import streamlit.components.v1 as components
         r = t["roles"]
-        st.info(f"Angriff: {r['LF']['role']} | {r['ST']['role']} | {r['RF']['role']}\n\nMittelfeld: {r['ZOM']['role']} / {r['LZDM']['role']} & {r['RZDM']['role']}\n\nAbwehr: {r['LV']['role']} | {r['LIV']['role']} | {r['RIV']['role']} | {r['RV']['role']}\n\nTorwart: {r['TW']['role']}")
+        sq = st.session_state.squad
+        coords = {
+            "LF": (18, 16), "ST": (50, 10), "RF": (82, 16),
+            "ZOM": (50, 32),
+            "LZDM": (34, 50), "RZDM": (66, 50),
+            "LV": (14, 68), "LIV": (38, 72), "RIV": (62, 72), "RV": (86, 68),
+            "TW": (50, 88)
+        }
+        cards_html = ""
+        for pos_k, (cx, cy) in coords.items():
+            p_disp = sq.get(pos_k, "")
+            if p_disp and p_disp != "-- Bitte Spieler wählen --":
+                p_short = p_disp.split("(")[0].strip().split(" ")[-1]
+                p_meta = p_disp.split("(")[1].replace(")", "").split("|")[:2]
+                badge = " · ".join([x.strip() for x in p_meta])
+            else:
+                p_short = pos_k
+                badge = r[pos_k]["role"]
+            cards_html += f"""
+            <div class="node" style="left:{cx}%; top:{cy}%;">
+                <div class="pos">{pos_k}</div>
+                <div class="name">{p_short}</div>
+                <div class="meta">{badge}</div>
+            </div>"""
+
+        board_html = f"""
+        <style>
+            body {{ margin:0; background:transparent; font-family: 'Segoe UI', sans-serif; overflow:hidden; }}
+            .stage {{ perspective: 750px; width: 100%; height: 430px; display:flex; justify-content:center; align-items:center; }}
+            .pitch {{
+                position: relative; width: 94%; height: 390px;
+                transform: rotateX(18deg);
+                background: radial-gradient(circle at center, rgba(0,255,136,0.16) 0%, rgba(4,16,11,0.96) 88%);
+                border: 2px solid #00FF88; border-radius: 14px;
+                box-shadow: 0 20px 40px rgba(0,255,136,0.2), inset 0 0 30px rgba(0,255,136,0.15);
+            }}
+            .midline {{ position:absolute; top:50%; left:0; right:0; border-top:1px dashed rgba(0,255,136,0.35); }}
+            .circle {{ position:absolute; top:50%; left:50%; width:70px; height:70px; margin:-35px 0 0 -35px; border:1px dashed rgba(0,255,136,0.35); border-radius:50%; }}
+            .node {{
+                position: absolute; transform: translate(-50%, -50%);
+                background: rgba(5, 28, 19, 0.92); border: 1px solid #00FF88;
+                border-radius: 8px; padding: 4px 7px; text-align: center;
+                color: #E2F8EE; cursor: grab; user-select: none; min-width: 74px;
+                box-shadow: 0 0 12px rgba(0,255,136,0.35); z-index: 10;
+            }}
+            .node:active {{ cursor: grabbing; border-color: #FFB800; box-shadow: 0 0 18px rgba(255,184,0,0.7); z-index: 99; }}
+            .pos {{ font-size: 9px; color: #FFB800; font-weight: bold; }}
+            .name {{ font-size: 11px; font-weight: 700; color: #FFFFFF; white-space: nowrap; }}
+            .meta {{ font-size: 9px; color: #00FF88; white-space: nowrap; }}
+        </style>
+        <div class="stage">
+            <div class="pitch" id="pitch">
+                <div class="midline"></div><div class="circle"></div>
+                {cards_html}
+            </div>
+        </div>
+        <script>
+            const pitch = document.getElementById('pitch');
+            let active = null;
+            document.querySelectorAll('.node').forEach(el => {{
+                el.addEventListener('pointerdown', e => {{ active = el; el.setPointerCapture(e.pointerId); }});
+                el.addEventListener('pointermove', e => {{
+                    if (!active) return;
+                    const rect = pitch.getBoundingClientRect();
+                    let x = ((e.clientX - rect.left) / rect.width) * 100;
+                    let y = ((e.clientY - rect.top) / rect.height) * 100;
+                    x = Math.max(8, Math.min(92, x));
+                    y = Math.max(8, Math.min(92, y));
+                    active.style.left = x + '%';
+                    active.style.top = y + '%';
+                }});
+                el.addEventListener('pointerup', () => {{ active = null; }});
+            }});
+        </script>
+        """
+        components.html(board_html, height=440)
 
     st.markdown("### FC IQ Spielerrollen pro Mannschaftsteil")
     role_opts = {
@@ -228,7 +304,9 @@ with tab_kader:
                 with st.spinner("Scanne Spieler..."):
                     ocr = init_ocr()
                     res_t, _ = ocr(np.array(img_t))
-                    words = [str(item[1]).strip() for item in (res_t or []) if len(str(item[1]).strip()) >= 3 and not str(item[1]).strip().isdigit()]
+                                   all_tokens = [str(item[1]).strip() for item in (res_t or [])]
+                    detected_ratings = [int(x) for x in all_tokens if x.isdigit() and 75 <= int(x) <= 99]
+                    words = [x for x in all_tokens if len(x) >= 3 and not x.isdigit()]
                     db_low = [n.lower() for n in df_players["player_name"].astype(str).tolist()]
                     found = []
                     ignore = {"chemie", "chemistry", "squad", "kader", "bank", "reserven", "st", "lf", "rf", "zom", "zdm", "zm", "lv", "rv", "iv", "tw", "gk", "cb", "lb", "rb", "cm", "cam", "lw", "rw"}
@@ -238,9 +316,14 @@ with tab_kader:
                             continue
                         m = df_players[df_players["player_name"].str.lower().str.contains(wl, regex=False, na=False)]
                         if not m.empty:
-                            disp = m.sort_values(by="overall", ascending=False).iloc[0]["display_name"]
+                            # Prüfe, ob eine im Screenshot erkannte Karten-OVR exakt zu einer Spezialkarte passt
+                            exact_ovr = m[m["overall"].isin(detected_ratings)]
+                            best_df = exact_ovr if not exact_ovr.empty else m
+                            disp = best_df.sort_values(by="overall", ascending=False).iloc[0]["display_name"]
                             if disp not in found:
                                 found.append(disp)
+
+
                         else:
                             cl = difflib.get_close_matches(wl, db_low, n=1, cutoff=0.78)
                             if cl:
