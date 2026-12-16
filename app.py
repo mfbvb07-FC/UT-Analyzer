@@ -18,11 +18,7 @@ def init_supabase() -> Client:
 def init_ocr():
     return RapidOCR()
 
-try:
-    supabase = init_supabase()
-except Exception as e:
-    st.error("Supabase Secrets fehlen: " + str(e))
-    st.stop()
+supabase = init_supabase()
 
 st.markdown("""
 <style>
@@ -61,10 +57,6 @@ st.markdown("""
         border-radius: 6px;
         padding: 0.4rem 1rem;
     }
-    .stButton>button:hover {
-        background: #00FF88;
-        box-shadow: 0 0 15px rgba(0, 255, 136, 0.6);
-    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -97,12 +89,7 @@ def register_user(username, password):
     existing = supabase.table("users").select("username").eq("username", username).execute()
     if existing.data:
         return False
-    supabase.table("users").insert({
-        "username": username,
-        "password": hash_pw(password),
-        "tactics": DEFAULT_TACTICS,
-        "squad": {}
-    }).execute()
+    supabase.table("users").insert({"username": username, "password": hash_pw(password), "tactics": DEFAULT_TACTICS, "squad": {}}).execute()
     return True
 
 def login_user(username, password):
@@ -220,8 +207,16 @@ with tab_taktik:
         st.markdown("<div class='hud-box'>", unsafe_allow_html=True)
         st.markdown(f"**3D-Hologramm Taktikfeld `{t['formation']}` · `{t['buildup']}`**")
         r = t["roles"]
-        def node_box(pos_code, role_name):
-            return f"<div style='border:1px solid #00FF88; background:rgba(0,40,25,0.85); border-radius:14px; padding:4px 8px; font-size:11px; color:#E2F8EE; min-width:75px;'><b>{pos_code}</b><br><span style='color:#00FF88; font-size:10px;'>{role_name}</span></div>"
+        st.info(f"Angriff: {r['LF']['role']} | {r['ST']['role']} | {r['RF']['role']}\n\nMittelfeld: {r['ZOM']['role']} / {r['LZDM']['role']} & {r['RZDM']['role']}\n\nAbwehr: {r['LV']['role']} | {r['LIV']['role']} | {r['RIV']['role']} | {r['RV']['role']}\n\nTorwart: {r['TW']['role']}")
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        row_att = f"<div style='display:flex; justify-content:space-around; margin-bottom:14px;'>{node_box('LF', r['LF']['role'])}{node_box('ST', r['ST']['role'])}{node_box('RF', r['RF']['role'])}</div>"
-        row_cam = f"<div style='display:flex; justify-content:center; margin-bottom:14px;'>{node_box('ZOM', r['ZOM']['role'])}</div>"
+    st.markdown("### FC IQ Spielerrollen & Mindest-Vertrautheit pro Mannschaftsteil")
+    role_options = {
+        "TW": ["Torwart", "Mitspielender Torwart"],
+        "AV": ["Außenverteidiger", "Flügelverteidiger", "Offensiver Flügelverteidiger", "Falscher Verteidiger"],
+        "IV": ["Verteidiger", "Ballspielender Verteidiger", "Stopper"],
+        "ZDM": ["Absicherer", "Tiefliegender Spielmacher", "Zentraler Mittelfeldspieler"],
+        "ZOM": ["Spielmacher", "Schattenstürmer", "Halbflügel"],
+        "FL": ["Innenstürmer", "Flügelspieler", "Breiter Spielmacher"],
+        "ST": ["Stoßstürmer", "Zielspieler", "Falsche 9", "Knipser"]
+    }
