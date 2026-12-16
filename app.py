@@ -304,7 +304,7 @@ with tab_kader:
                 with st.spinner("Scanne Spieler..."):
                     ocr = init_ocr()
                     res_t, _ = ocr(np.array(img_t))
-                                   all_tokens = [str(item[1]).strip() for item in (res_t or [])]
+                    all_tokens = [str(item[1]).strip() for item in (res_t or [])]
                     detected_ratings = [int(x) for x in all_tokens if x.isdigit() and 75 <= int(x) <= 99]
                     words = [x for x in all_tokens if len(x) >= 3 and not x.isdigit()]
                     db_low = [n.lower() for n in df_players["player_name"].astype(str).tolist()]
