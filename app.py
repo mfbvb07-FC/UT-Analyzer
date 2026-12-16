@@ -22,15 +22,6 @@ def init_ocr():
 
 supabase = init_supabase()
 
-st.markdown("""
-<style>
-.stApp { background-color: #030A07; color: #E2F8EE; }
-.hud-box { background: rgba(7, 20, 15, 0.92); border: 1px solid rgba(0, 255, 136, 0.45); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
-h1, h2, h3, h4 { color: #00FF88 !important; }
-.stButton>button { background: #00E676; color: #030A07 !important; font-weight: bold; border-radius: 6px; }
-</style>
-""", unsafe_allow_html=True)
-
 def hash_pw(pw):
     return hashlib.sha256(pw.encode()).hexdigest()
 
@@ -101,14 +92,11 @@ def search_futdb_api(name_query):
         pass
     return []
 
-df_players = load_players()
-
 POS_HINTS = {
     "TW": ["GK"], "LV": ["LB", "LWB"], "LIV": ["CB"], "RIV": ["CB"], "RV": ["RB", "RWB"],
     "LZDM": ["CDM", "CM"], "RZDM": ["CDM", "CM"], "ZOM": ["CAM", "CM", "CF"],
     "LF": ["LW", "LM"], "ST": ["ST", "CF"], "RF": ["RW", "RM"]
 }
-
 def match_player_from_ocr(boxes, df_db):
     ratings_boxes = [(cx, cy, int(txt)) for cx, cy, txt in boxes if txt.isdigit() and 75 <= int(txt) <= 99]
     db_low = [n.lower() for n in df_db["player_name"].astype(str).tolist()]
@@ -166,7 +154,7 @@ def match_player_from_ocr(boxes, df_db):
                 detected.append((cx, cy, disp))
     return detected
 
-def render_tactical_board(tactics_dict, squad_dict):
+def get_board_nodes(tactics_dict, squad_dict):
     r = tactics_dict["roles"]
     depth = int(tactics_dict.get("def_depth", 70))
     buildup = tactics_dict.get("buildup", "Konter")
@@ -206,11 +194,181 @@ def render_tactical_board(tactics_dict, squad_dict):
         else:
             pname, badge = pos, rn
         nodes.append({"pos": pos, "name": pname, "badge": badge, "role": f"{rn} ({foc})", "ox": round(ox, 1), "oy": round(oy, 1), "dx": round(bx, 1), "dy": round(dy, 1)})
+    return nodes
+c_nav1, c_nav2, c_nav3 = st.columns([3, 1.5, 1])
+with c_nav1:
+    st.markdown("### ⚡ TACTIX XI · UT Tactical HUD")
+with c_nav2:
+    if st.session_state.user:
+        st.success(f"Agent: {st.session_state.user} (Cloud aktiv)")
+    else:
+        st.warning("Gast-Modus")
+with c_nav3:
+    if st.session_state.user:
+        if st.button("Abmelden"):
+            st.session_state.user = None
+            st.rerun()
+    else:
+        if st.button("➔ Anmelden"):
+            st.session_state.show_login = not st.session_state.show_login
 
-    n_json = json.dumps(nodes)
-    html = f"""
-    <style>
-    body {{ margin:0; background:transparent; font-family:'Segoe UI',sans-serif; color:#E2F8EE; overflow:hidden; }}
-    .bar {{ display:flex; gap:8px; justify-content:center; margin-bottom:8px; }}
-    .b {{ background:rgba(0,255,136,0.12); border:1px solid #00FF88; color:#00FF88; padding:5px 12px; border-radius:6px; cursor:pointer; font-weight:bold; font-size:12px; }}
-    .b.on {{ background:#00FF88; color:#030A07; }}
+if st.session_state.show_login and st.session_state.user is None:
+    l1, l2 = st.columns(2)
+    with l1:
+        st.subheader("Agenten-Login")
+        u_log = st.text_input("Username", key="u_log")
+        p_log = st.text_input("Passwort", type="password", key="p_log")
+        if st.button("Jetzt einloggen"):
+            res = login_user(u_log, p_log)
+            if res:
+                st.session_state.user, st.session_state.tactics, st.session_state.squad, st.session_state.club_players = u_log, res[0], res[1], res[2]
+                st.session_state.show_login = False
+                st.rerun()
+            else:
+                st.error("Username oder Passwort falsch.")
+    with l2:
+        st.subheader("Neues Profil registrieren")
+        u_reg = st.text_input("Neuer Username", key="u_reg")
+        p_reg = st.text_input("Neues Passwort", type="password", key="p_reg")
+        if st.button("Account erstellen"):
+            if u_reg and p_reg and register_user(u_reg, p_reg):
+                st.success("Account erstellt! Jetzt links einloggen.")
+            else:
+                st.error("Name vergeben oder leer.")
+
+tab_taktik, tab_analyse, tab_db = st.tabs(["1. FC IQ Taktik-Labor & Kader", "2. KI-Analyse & Vereins-Upgrades", "3. FUT-DB Live-Suche & Karten"])
+
+with tab_taktik:
+    t = st.session_state.tactics
+    c1, c2 = st.columns([3, 1])
+    with c1:
+        st.subheader("FC IQ Taktik-Labor & Interaktive Taktiktafel")
+    with c2:
+        if st.button("💾 Alles speichern", use_container_width=True):
+            if st.session_state.user:
+                save_user_data(st.session_state.user, t, st.session_state.squad, st.session_state.club_players)
+                st.success("Taktik, Kader & Verein gespeichert!")
+            else:
+                st.warning("Bitte oben rechts anmelden.")
+
+    with st.expander("📸 Screenshots hochladen (Startelf, FC IQ Rollen & Vereinsspieler)", expanded=(len(st.session_state.squad) < 11)):
+        u1, u2, u3 = st.columns(3)
+        with u1:
+            up_team = st.file_uploader("1. Startelf-Screenshot", type=["png", "jpg", "jpeg", "webp"], key="up_t")
+            if up_team and st.button("🔍 Startelf einlesen"):
+                with st.spinner("Scanne Startelf..."):
+                    ocr = init_ocr()
+                    res_t, _ = ocr(np.array(Image.open(up_team).convert("RGB")))
+                    boxes = [(sum(p[0] for p in c)/4.0, sum(p[1] for p in c)/4.0, str(tx).strip()) for c, tx, _ in (res_t or [])]
+                    det = match_player_from_ocr(boxes, load_players())
+                    if det:
+                        det.sort(key=lambda it: (round(it[1]/65), it[0]))
+                        order = ["ST", "LF", "RF", "ZOM", "LZDM", "RZDM", "LV", "LIV", "RIV", "RV", "TW"]
+                        new_sq, used = {}, set()
+                        df_curr = load_players()
+                        for s in order:
+                            for cx, cy, disp in det:
+                                if disp in used:
+                                    continue
+                                p_pos = str(df_curr[df_curr["display_name"] == disp].iloc[0]["positions"])
+                                if any(h in p_pos for h in POS_HINTS[s]):
+                                    new_sq[s] = disp
+                                    used.add(disp)
+                                    break
+                        for s in order:
+                            if s not in new_sq:
+                                for cx, cy, disp in det:
+                                    if disp not in used:
+                                        new_sq[s] = disp
+                                        used.add(disp)
+                                        break
+                        st.session_state.squad = new_sq
+                        st.rerun()
+
+        with u2:
+            up_roles = st.file_uploader("2. FC IQ Rollen-Screenshot", type=["png", "jpg", "jpeg", "webp"], key="up_r")
+            if up_roles and st.button("🔍 Rollen einlesen"):
+                with st.spinner("Lese Rollen..."):
+                    ocr = init_ocr()
+                    res_r, _ = ocr(np.array(Image.open(up_roles).convert("RGB")))
+                    st.session_state.scanned_roles = [str(tx).strip() for _, tx, _ in (res_r or []) if len(str(tx).strip()) >= 3]
+                    st.success("Rollen erkannt!")
+            if st.session_state.scanned_roles:
+                st.caption("Erkannt: " + " · ".join(st.session_state.scanned_roles[:10]))
+
+        with u3:
+            up_club = st.file_uploader("3. Verein / Bank Screenshots", type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True, key="up_c")
+            if up_club and st.button("🔍 Vereinsspieler einlesen"):
+                with st.spinner("Scanne Verein..."):
+                    ocr = init_ocr()
+                    df_curr = load_players()
+                    club_set = set(st.session_state.club_players)
+                    for f_img in up_club:
+                        res_c, _ = ocr(np.array(Image.open(f_img).convert("RGB")))
+                        boxes = [(sum(p[0] for p in c)/4.0, sum(p[1] for p in c)/4.0, str(tx).strip()) for c, tx, _ in (res_c or [])]
+                        for _, _, disp in match_player_from_ocr(boxes, df_curr):
+                            club_set.add(disp)
+                    st.session_state.club_players = list(club_set)
+                    st.success(f"{len(st.session_state.club_players)} Vereinsspieler gespeichert!")
+
+    col_l, col_r = st.columns([1.05, 1.25])
+    with col_l:
+        t["profile_name"] = st.text_input("Taktik-Vorlagenname", value=t.get("profile_name", "FC 27 Meta 4-2-1-3"))
+        formations = ["4-2-1-3", "4-4-2", "4-2-3-1", "4-3-3 (4)", "4-1-2-1-2 (2)", "3-5-2"]
+        t["formation"] = st.selectbox("Grundformation", formations, index=formations.index(t.get("formation", "4-2-1-3")) if t.get("formation", "4-2-1-3") in formations else 0)
+        buildups = ["Ausgeglichen", "Konter", "Kurzpassspiel"]
+        t["buildup"] = st.radio("Aufbauspiel", buildups, index=buildups.index(t.get("buildup", "Konter")) if t.get("buildup", "Konter") in buildups else 1, horizontal=True)
+        def_styles = ["Tief", "Ausgeglichen", "Hoch", "Aggressiv"]
+        t["def_style"] = st.radio("Defensivstil", def_styles, index=def_styles.index(t.get("def_style", "Hoch")) if t.get("def_style", "Hoch") in def_styles else 2, horizontal=True)
+        t["def_depth"] = st.slider("Defensiv-Tiefe", 1, 100, int(t.get("def_depth", 70)))
+        t["notes"] = st.text_input("Taktik-Notiz", value=t.get("notes", ""))
+
+    with col_r:
+        phase = st.radio("Taktiktafel-Phase umschalten:", ["⚡ Offensiv-Bewegung", "🛡️ Defensiv-Ordnung"], horizontal=True)
+        nodes = get_board_nodes(t, st.session_state.squad)
+        df_board = pd.DataFrame([
+            {
+                "x": n["ox"] if "Offensiv" in phase else n["dx"],
+                "y": 100 - (n["oy"] if "Offensiv" in phase else n["dy"]),
+                "Spieler": f"{n['pos']}: {n['name']} ({n['badge']})",
+                "Rolle": n["role"]
+            }
+            for n in nodes
+        ])
+        st.scatter_chart(df_board, x="x", y="y", color="Spieler", size=220, height=400)
+
+    st.markdown("---")
+    st.subheader("Startelf & FC IQ Rollen-Matrix")
+    df_latest = load_players()
+    role_opts = {
+        "TW": ["Torwart", "Mitspielender Torwart"],
+        "LV": ["Außenverteidiger", "Flügelverteidiger", "Offensiver Flügelverteidiger", "Falscher Verteidiger"],
+        "RV": ["Außenverteidiger", "Flügelverteidiger", "Offensiver Flügelverteidiger", "Falscher Verteidiger"],
+        "LIV": ["Verteidiger", "Ballspielender Verteidiger", "Stopper"],
+        "RIV": ["Verteidiger", "Ballspielender Verteidiger", "Stopper"],
+        "LZDM": ["Absicherer", "Tiefliegender Spielmacher", "Zentraler Mittelfeldspieler"],
+        "RZDM": ["Absicherer", "Tiefliegender Spielmacher", "Zentraler Mittelfeldspieler"],
+        "ZOM": ["Spielmacher", "Schattenstürmer", "Halbflügel"],
+        "LF": ["Innenstürmer", "Flügelspieler", "Breiter Spielmacher"],
+        "RF": ["Innenstürmer", "Flügelspieler", "Breiter Spielmacher"],
+        "ST": ["Stoßstürmer", "Zielspieler", "Falsche 9", "Knipser"]
+    }
+    focus_opts = ["Ausgeglichen", "Verteidigen", "Aufbau", "Roaming", "Angriff"]
+    fam_opts = ["Basis", "Role+", "Role++"]
+
+    for pk, allowed in POS_HINTS.items():
+        c_p, c_pl, c_ro, c_fo, c_fa = st.columns([0.6, 2.5, 1.8, 1.4, 1.1])
+        c_p.markdown(f"**{pk}**")
+        mask = df_latest["positions"].astype(str).apply(lambda p: any(tag in [x.strip() for x in p.split(",")] for tag in allowed))
+        fl = df_latest[mask]["display_name"].tolist()
+        sv = st.session_state.squad.get(pk, "-- Bitte Spieler wählen --")
+        if sv != "-- Bitte Spieler wählen --" and sv not in fl:
+            fl = [sv] + fl
+        pl = ["-- Bitte Spieler wählen --"] + fl
+        st.session_state.squad[pk] = c_pl.selectbox("Spieler", pl, index=pl.index(sv) if sv in pl else 0, key=f"sq_{pk}", label_visibility="collapsed")
+
+        cr = t["roles"][pk]["role"]
+        opts = role_opts[pk]
+        t["roles"][pk]["role"] = c_ro.selectbox("Rolle", opts, index=opts.index(cr) if cr in opts else 0, key=f"r_{pk}", label_visibility="collapsed")
+
+        cf = t["roles"][pk]["focus"]
