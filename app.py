@@ -7,6 +7,8 @@ import difflib
 import requests
 import numpy as np
 from PIL import Image
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
 from rapidocr_onnxruntime import RapidOCR
 from supabase import create_client, Client
 
