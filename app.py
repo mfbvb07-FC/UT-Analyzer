@@ -300,56 +300,51 @@ with tab_taktik:
             else:
                 st.warning("Bitte oben rechts anmelden.")
 
-    with st.expander("📸 Screenshots hochladen (Startelf, FC IQ Rollen & Vereinsspieler)", expanded=True):
+    with st.expander("📸 Smart-Scanner: Taktik-/Rollen-Screenshot + Startelf-Screenshot", expanded=True):
         u1, u2, u3 = st.columns(3)
+
+        # 1. TAKTIK- & ROLLEN-SCREENSHOT (Liest Spieler + Positionen + Rollen aus!)
         with u1:
-            up_team = st.file_uploader("1. Startelf-Screenshot", type=["png", "jpg", "jpeg", "webp"], key="up_t")
-            if up_team and st.button("🔍 Startelf jetzt einlesen"):
-                with st.spinner("Scanne Startelf..."):
+            up_roles = st.file_uploader("1. Taktik-/Rollen-Screenshot (Spieler & Rollen)", type=["png", "jpg", "jpeg", "webp"], key="up_r")
+            if up_roles and st.button("🔍 Taktik-Screenshot einlesen"):
+                with st.spinner("Lese Spieler, Positionen & FC IQ Rollen aus..."):
                     ocr = init_ocr()
-                    res_t, _ = ocr(np.array(Image.open(up_team).convert("RGB")))
-                    boxes = [(sum(p[0] for p in c)/4.0, sum(p[1] for p in c)/4.0, str(tx).strip()) for c, tx, _ in (res_t or [])]
+                    res_r, _ = ocr(np.array(Image.open(up_roles).convert("RGB")))
+                    boxes = [(sum(p[0] for p in c)/4.0, sum(p[1] for p in c)/4.0, str(tx).strip()) for c, tx, _ in (res_r or [])]
+                    lines = [b[2] for b in boxes if len(b[2]) >= 2]
+                    st.session_state.scanned_roles = lines
+
+                    # Sortiere Zeilen von oben nach unten (wie die Liste im Taktik-Menü)
+                    boxes.sort(key=lambda b: (round(b[1] / 25), b[0]))
                     df_curr = load_players()
-                    det = match_player_from_ocr(boxes, df_curr)
-                    if det:
-                        det.sort(key=lambda it: (round(it[1]/65), it[0]))
+                    det_players = match_player_from_ocr(boxes, df_curr)
+
+                    if det_players:
+                        # Ordne erkannte Spieler anhand ihrer Position & Reihenfolge der Startelf zu
                         order = ["ST", "LF", "RF", "ZOM", "LZDM", "RZDM", "LV", "LIV", "RIV", "RV", "TW"]
                         new_sq, used = {}, set()
                         for s in order:
-                            for cx, cy, disp in det:
+                            for cx, cy, disp in det_players:
                                 if disp in used:
                                     continue
-                                match_r = df_curr[df_curr["display_name"] == disp]
-                                p_pos = str(match_r.iloc[0]["positions"]) if not match_r.empty else ""
+                                m_row = df_curr[df_curr["display_name"] == disp]
+                                p_pos = str(m_row.iloc[0]["positions"]) if not m_row.empty else ""
                                 if any(h in p_pos for h in POS_HINTS[s]):
                                     new_sq[s] = disp
                                     used.add(disp)
                                     break
                         for s in order:
                             if s not in new_sq:
-                                for cx, cy, disp in det:
+                                for cx, cy, disp in det_players:
                                     if disp not in used:
                                         new_sq[s] = disp
                                         used.add(disp)
                                         break
-                        # Wichtig: Aktualisiere auch die Dropdown-Keys direkt!
                         for pos_k, val_disp in new_sq.items():
                             st.session_state.squad[pos_k] = val_disp
                             st.session_state[f"sq_{pos_k}"] = val_disp
-                        st.success(f"{len(new_sq)} Spieler erfolgreich eingelesen!")
-                        st.rerun()
-                    else:
-                        st.error("Keine Spielernamen erkannt. Gelesener Text: " + ", ".join([b[2] for b in boxes[:15]]))
 
-        with u2:
-            up_roles = st.file_uploader("2. FC IQ Rollen-Screenshot", type=["png", "jpg", "jpeg", "webp"], key="up_r")
-            if up_roles and st.button("🔍 Rollen jetzt einlesen"):
-                with st.spinner("Lese FC IQ Rollen..."):
-                    ocr = init_ocr()
-                    res_r, _ = ocr(np.array(Image.open(up_roles).convert("RGB")))
-                    lines = [str(tx).strip() for _, tx, _ in (res_r or []) if len(str(tx).strip()) >= 3]
-                    st.session_state.scanned_roles = lines
-                    # Versuche erkannte Rollen direkt den Positionen zuzuweisen
+                    # Rollen-Keywords aus dem Bild übernehmen
                     full_txt = " ".join(lines).lower()
                     role_keywords = {
                         "mitspielend": ("TW", "Mitspielender Torwart"),
@@ -372,11 +367,57 @@ with tab_taktik:
                         if kw in full_txt:
                             st.session_state.tactics["roles"][p_target]["role"] = r_val
                             st.session_state[f"r_{p_target}"] = r_val
-                    st.success(f"{len(lines)} Zeilen eingelesen & Rollen aktualisiert!")
-                    st.rerun()
-            if st.session_state.scanned_roles:
-                st.caption("Ausgelesen: " + " · ".join(st.session_state.scanned_roles[:12]))
 
+                    st.success(f"{len(det_players)} Spieler & Rollen aus Taktik-Bild übernommen!")
+                    st.rerun()
+
+        # 2. STARTELF-SCREENSHOT (Aktualisiert Ratings, Versionen, PlayStyles+ & Stats!)
+        with u2:
+            up_team = st.file_uploader("2. Startelf-Screenshot (Version & OVR abgleichen)", type=["png", "jpg", "jpeg", "webp"], key="up_t")
+            if up_team and st.button("⚡ Versionen & Stats abgleichen"):
+                with st.spinner("Gleiche Karten-Versionen, OVR & PlayStyles+ mit Datenbank ab..."):
+                    ocr = init_ocr()
+                    res_t, _ = ocr(np.array(Image.open(up_team).convert("RGB")))
+                    boxes = [(sum(p[0] for p in c)/4.0, sum(p[1] for p in c)/4.0, str(tx).strip()) for c, tx, _ in (res_t or [])]
+                    df_curr = load_players()
+                    det_cards = match_player_from_ocr(boxes, df_curr)
+
+                    updated_count = 0
+                    # Aktualisiere bestehende Startelf-Spieler mit der exakten Karten-Version (OVR/Promo) aus dem Bild
+                    for pos_k, curr_disp in list(st.session_state.squad.items()):
+                        if curr_disp == "-- Bitte Spieler wählen --":
+                            continue
+                        curr_name = curr_disp.split("(")[0].strip().lower()
+                        for _, _, scanned_disp in det_cards:
+                            scanned_name = scanned_disp.split("(")[0].strip().lower()
+                            if curr_name in scanned_name or scanned_name in curr_name:
+                                st.session_state.squad[pos_k] = scanned_disp
+                                st.session_state[f"sq_{pos_k}"] = scanned_disp
+                                updated_count += 1
+                                break
+
+                    # Falls Startelf noch leer war, fülle sie direkt mit den erkannten Karten
+                    if updated_count == 0 and det_cards:
+                        det_cards.sort(key=lambda it: (round(it[1]/65), it[0]))
+                        order = ["ST", "LF", "RF", "ZOM", "LZDM", "RZDM", "LV", "LIV", "RIV", "RV", "TW"]
+                        used = set()
+                        for s in order:
+                            for cx, cy, disp in det_cards:
+                                if disp in used:
+                                    continue
+                                m_row = df_curr[df_curr["display_name"] == disp]
+                                p_pos = str(m_row.iloc[0]["positions"]) if not m_row.empty else ""
+                                if any(h in p_pos for h in POS_HINTS[s]):
+                                    st.session_state.squad[s] = disp
+                                    st.session_state[f"sq_{s}"] = disp
+                                    used.add(disp)
+                                    updated_count += 1
+                                    break
+
+                    st.success(f"{updated_count} Karten-Versionen & Einzelwerte aktualisiert!")
+                    st.rerun()
+
+        # 3. VEREIN / BANK SCREENSHOTS
         with u3:
             up_club = st.file_uploader("3. Verein / Bank Screenshots", type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True, key="up_c")
             if up_club and st.button("🔍 Vereinsspieler einlesen"):
@@ -391,6 +432,7 @@ with tab_taktik:
                             club_set.add(disp)
                     st.session_state.club_players = list(club_set)
                     st.success(f"{len(st.session_state.club_players)} Vereinsspieler gespeichert!")
+
 
     col_l, col_r = st.columns([1.05, 1.15])
     with col_l:
