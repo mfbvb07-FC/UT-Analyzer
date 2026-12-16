@@ -300,7 +300,7 @@ with tab_taktik:
             else:
                 st.warning("Bitte oben rechts anmelden.")
 
-      with st.expander("📸 Screenshots hochladen (Startelf, FC IQ Rollen & Vereinsspieler)", expanded=True):
+    with st.expander("📸 Screenshots hochladen (Startelf, FC IQ Rollen & Vereinsspieler)", expanded=True):
         u1, u2, u3 = st.columns(3)
         with u1:
             up_team = st.file_uploader("1. Startelf-Screenshot", type=["png", "jpg", "jpeg", "webp"], key="up_t")
