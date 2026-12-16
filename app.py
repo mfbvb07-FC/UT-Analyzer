@@ -77,9 +77,14 @@ if "squad" not in st.session_state:
 if "show_login" not in st.session_state:
     st.session_state.show_login = False
 
-@st.cache_data
+@st.cache_data(ttl=60)
 def load_players():
-    df = pd.read_csv("spieler.csv")
+    df_csv = pd.read_csv("spieler.csv")
+    try:
+        res = supabase.table("custom_players").select("*").execute()
+        df = pd.concat([pd.DataFrame(res.data), df_csv], ignore_index=True) if res.data else df_csv
+    except Exception:
+        df = df_csv
     df["display_name"] = df["player_name"].astype(str) + " (" + df["overall"].astype(str) + " | " + df["rarity"].fillna("").astype(str) + " | " + df["positions"].fillna("").astype(str) + ")"
     return df
 
@@ -201,31 +206,32 @@ with tab_taktik:
         role_row("RF", role_opts["FL"])
 
 with tab_kader:
-    st.subheader("📸 Squad-Screenshot Scanner")
-    st.write("Lade einen Screenshot deiner Startelf hoch – die Namen werden automatisch erkannt und der Startelf zugewiesen.")
-    uploaded_img = st.file_uploader("Team-Screenshot hochladen (PNG, JPG, WEBP)", type=["png", "jpg", "jpeg", "webp"])
+    st.subheader("📸 Doppel-Scanner: Startelf & Spielerrollen")
+    if "scanned_roles" not in st.session_state:
+        st.session_state.scanned_roles = []
 
-    if uploaded_img is not None:
-        ci1, ci2 = st.columns([1.2, 1])
-        img = Image.open(uploaded_img).convert("RGB")
-        ci1.image(img, caption="Hochgeladener Kader", use_container_width=True)
-        with ci2:
-            if st.button("🔍 Screenshot jetzt scannen & Spieler zuweisen"):
-                with st.spinner("Scanne Spielerkarten..."):
+    pos_hints = {
+        "TW": ["GK"], "LV": ["LB", "LWB"], "LIV": ["CB"], "RIV": ["CB"], "RV": ["RB", "RWB"],
+        "LZDM": ["CDM", "CM"], "RZDM": ["CDM", "CM"], "ZOM": ["CAM", "CM", "CF"],
+        "LF": ["LW", "LM"], "ST": ["ST", "CF"], "RF": ["RW", "RM"]
+    }
+
+    sc_col1, sc_col2 = st.columns(2)
+    with sc_col1:
+        st.markdown("#### 1. Team-Screenshot (Spieler erkennen)")
+        up_team = st.file_uploader("Screenshot deiner Startelf", type=["png", "jpg", "jpeg", "webp"], key="up_team")
+        if up_team is not None:
+            img_t = Image.open(up_team).convert("RGB")
+            st.image(img_t, use_container_width=True)
+            if st.button("🔍 Team-Screenshot scannen"):
+                with st.spinner("Scanne Spieler..."):
                     ocr = init_ocr()
-                    result, _ = ocr(np.array(img))
-                    raw_words = []
-                    if result:
-                        for item in result:
-                            txt = str(item[1]).strip()
-                            if len(txt) >= 3 and not txt.isdigit():
-                                raw_words.append(txt)
-                    db_names = df_players["player_name"].astype(str).tolist()
-                    db_low = [n.lower() for n in db_names]
+                    res_t, _ = ocr(np.array(img_t))
+                    words = [str(item[1]).strip() for item in (res_t or []) if len(str(item[1]).strip()) >= 3 and not str(item[1]).strip().isdigit()]
+                    db_low = [n.lower() for n in df_players["player_name"].astype(str).tolist()]
                     found = []
                     ignore = {"chemie", "chemistry", "squad", "kader", "bank", "reserven", "st", "lf", "rf", "zom", "zdm", "zm", "lv", "rv", "iv", "tw", "gk", "cb", "lb", "rb", "cm", "cam", "lw", "rw"}
-
-                    for w in raw_words:
+                    for w in words:
                         wl = w.lower()
                         if wl in ignore:
                             continue
@@ -240,37 +246,43 @@ with tab_kader:
                                 disp = df_players.iloc[db_low.index(cl[0])]["display_name"]
                                 if disp not in found:
                                     found.append(disp)
-
                     if found:
-                        st.success(f"{len(found)} Spieler erkannt!")
-                        slots = ["TW", "LV", "LIV", "RIV", "RV", "LZDM", "RZDM", "ZOM", "LF", "ST", "RF"]
                         unassigned = list(found)
-                        hints = {"TW": ["GK"], "LV": ["LB"], "LIV": ["CB"], "RIV": ["CB"], "RV": ["RB"], "LZDM": ["CDM", "CM"], "RZDM": ["CDM", "CM"], "ZOM": ["CAM", "CM"], "LF": ["LW", "LM"], "ST": ["ST", "CF"], "RF": ["RW", "RM"]}
                         new_sq = dict(st.session_state.squad)
-                        for s in slots:
+                        for s in pos_hints.keys():
                             for pd_name in list(unassigned):
                                 p_pos = str(df_players[df_players["display_name"] == pd_name].iloc[0]["positions"])
-                                if any(h in p_pos for h in hints[s]):
+                                if any(h in p_pos for h in pos_hints[s]):
                                     new_sq[s] = pd_name
                                     unassigned.remove(pd_name)
                                     break
-                        for s in slots:
-                            if new_sq.get(s, "-- Bitte Spieler wählen --") == "-- Bitte Spieler wählen --" and unassigned:
-                                new_sq[s] = unassigned.pop(0)
                         st.session_state.squad = new_sq
                         st.rerun()
-                    else:
-                        st.warning("Keine Spielernamen erkannt – bitte unten manuell auswählen.")
+
+    with sc_col2:
+        st.markdown("#### 2. Rollen-Screenshot (FC IQ Rollen & ++)")
+        up_roles = st.file_uploader("Screenshot der Spielerrollen", type=["png", "jpg", "jpeg", "webp"], key="up_roles")
+        if up_roles is not None:
+            img_r = Image.open(up_roles).convert("RGB")
+            st.image(img_r, use_container_width=True)
+            if st.button("🔍 Rollen-Screenshot scannen"):
+                with st.spinner("Lese Rollen aus..."):
+                    ocr = init_ocr()
+                    res_r, _ = ocr(np.array(img_r))
+                    st.session_state.scanned_roles = [str(item[1]).strip() for item in (res_r or []) if len(str(item[1]).strip()) >= 3]
+                    st.success("Rollen ausgelesen!")
+        if st.session_state.scanned_roles:
+            st.info("Erkannte Rollen: " + " · ".join(st.session_state.scanned_roles[:16]))
 
     st.markdown("---")
-    st.subheader("Startelf prüfen & anpassen (11 Positionen)")
-    slots = ["TW", "LV", "LIV", "RIV", "RV", "LZDM", "RZDM", "ZOM", "LF", "ST", "RF"]
-    plist = ["-- Bitte Spieler wählen --"] + df_players["display_name"].tolist()
+    st.subheader("Startelf prüfen & anpassen (Positions-Filter aktiv)")
     squad = st.session_state.squad
     sc = st.columns(2)
-    for i, s in enumerate(slots):
+    for i, (s, allowed) in enumerate(pos_hints.items()):
         with sc[i % 2]:
             wu = st.session_state.tactics["roles"][s]
+            mask = df_players["positions"].astype(str).apply(lambda p: any(tag in [x.strip() for x in p.split(",")] for tag in allowed))
+            plist = ["-- Bitte Spieler wählen --"] + df_players[mask]["display_name"].tolist()
             sv = squad.get(s, "-- Bitte Spieler wählen --")
             squad[s] = st.selectbox(f"{s} ({wu['role']} · {wu['fam']})", plist, index=plist.index(sv) if sv in plist else 0, key=f"sq_{s}")
 
@@ -281,6 +293,7 @@ with tab_kader:
             st.success("Kader dauerhaft gespeichert!")
         else:
             st.info("Für diese Sitzung übernommen.")
+
 
 with tab_analyse:
     sel = {k: v for k, v in st.session_state.squad.items() if v != "-- Bitte Spieler wählen --"}
@@ -343,9 +356,37 @@ with tab_analyse:
             st.markdown(f"**Upgrade für {s} (ersetzt {cp['player_name']}):**")
             for _, up in cands.iterrows():
                 st.write(f"🔹 **{up['player_name']}** ({up['overall']} OVR | {up['rarity']}) – Tempo: {int(up['face_pace'])}, Pass: {int(up['face_passing'])}, WF: {int(up['weak_foot'])}★")
-
 with tab_db:
-    st.subheader("FC 27 Spieler-Datenbank")
+    st.subheader("➕ Fehlende Spezialkarte hinzufügen (z. B. Thunderstruck Manuel Neuer)")
+    with st.form("add_promo"):
+        c1, c2, c3 = st.columns(3)
+        pn = c1.text_input("Spielername (z. B. Manuel Neuer)")
+        po = c2.number_input("Overall (OVR)", 50, 99, 91)
+        pr = c3.text_input("Kartentyp", value="Thunderstruck")
+        c4, c5, c6 = st.columns(3)
+        pp = c4.text_input("Position(en) (z. B. GK oder ST, LW)", value="GK")
+        pl = c5.text_input("Liga", value="Bundesliga")
+        pna = c6.text_input("Nation", value="Germany")
+        c7, c8, c9, c10 = st.columns(4)
+        pac = c7.number_input("Tempo / Diving", 40, 99, 88)
+        sho = c8.number_input("Schuss / Handling", 40, 99, 89)
+        pas = c9.number_input("Pass / Kicking", 40, 99, 92)
+        wf = c10.number_input("Schwacher Fuß (1-5)", 1, 5, 4)
+        ps = st.text_input("PlayStyles+ (z. B. Footwork+, Far Throw+)")
+        rol = st.text_input("FC IQ Rollen++", value="GK Sweeper Keeper++")
+        if st.form_submit_button("💾 Spezialkarte dauerhaft speichern"):
+            if pn:
+                supabase.table("custom_players").upsert({
+                    "player_name": pn, "overall": int(po), "rarity": pr, "positions": pp.upper(),
+                    "league": pl, "nation": pna, "face_pace": int(pac), "face_shooting": int(sho),
+                    "face_passing": int(pas), "weak_foot": int(wf), "playstyles_plus": ps, "fc_iq_roles": rol
+                }).execute()
+                st.cache_data.clear()
+                st.success(f"{pn} ({pr}) gespeichert! Jetzt im Team-Kader auswählbar.")
+                st.rerun()
+
+    st.markdown("---")
+    st.subheader("FC 27 Spieler-Datenbank durchsuchen")
     sq = st.text_input("Suche nach Spieler, Liga, Nation oder PlayStyle+")
     cols_show = ["player_name", "overall", "rarity", "positions", "league", "nation", "face_pace", "face_shooting", "face_passing", "weak_foot", "playstyles_plus", "fc_iq_roles"]
     if sq:
@@ -353,4 +394,5 @@ with tab_db:
         st.dataframe(df_players[mask][cols_show].head(50), use_container_width=True)
     else:
         st.dataframe(df_players[cols_show].head(30), use_container_width=True)
+
 
