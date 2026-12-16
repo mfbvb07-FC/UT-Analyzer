@@ -300,7 +300,7 @@ with tab_taktik:
             else:
                 st.warning("Bitte oben rechts anmelden.")
 
-    with st.expander("📸 Screenshots hochladen (Startelf, FC IQ Rollen & Vereinsspieler)", expanded=(len(st.session_state.squad) < 11)):
+      with st.expander("📸 Screenshots hochladen (Startelf, FC IQ Rollen & Vereinsspieler)", expanded=True):
         u1, u2, u3 = st.columns(3)
         with u1:
             up_team = st.file_uploader("1. Startelf-Screenshot", type=["png", "jpg", "jpeg", "webp"], key="up_t")
@@ -309,17 +309,18 @@ with tab_taktik:
                     ocr = init_ocr()
                     res_t, _ = ocr(np.array(Image.open(up_team).convert("RGB")))
                     boxes = [(sum(p[0] for p in c)/4.0, sum(p[1] for p in c)/4.0, str(tx).strip()) for c, tx, _ in (res_t or [])]
-                    det = match_player_from_ocr(boxes, load_players())
+                    df_curr = load_players()
+                    det = match_player_from_ocr(boxes, df_curr)
                     if det:
                         det.sort(key=lambda it: (round(it[1]/65), it[0]))
                         order = ["ST", "LF", "RF", "ZOM", "LZDM", "RZDM", "LV", "LIV", "RIV", "RV", "TW"]
                         new_sq, used = {}, set()
-                        df_curr = load_players()
                         for s in order:
                             for cx, cy, disp in det:
                                 if disp in used:
                                     continue
-                                p_pos = str(df_curr[df_curr["display_name"] == disp].iloc[0]["positions"])
+                                match_r = df_curr[df_curr["display_name"] == disp]
+                                p_pos = str(match_r.iloc[0]["positions"]) if not match_r.empty else ""
                                 if any(h in p_pos for h in POS_HINTS[s]):
                                     new_sq[s] = disp
                                     used.add(disp)
@@ -331,8 +332,65 @@ with tab_taktik:
                                         new_sq[s] = disp
                                         used.add(disp)
                                         break
-                        st.session_state.squad = new_sq
+                        # Wichtig: Aktualisiere auch die Dropdown-Keys direkt!
+                        for pos_k, val_disp in new_sq.items():
+                            st.session_state.squad[pos_k] = val_disp
+                            st.session_state[f"sq_{pos_k}"] = val_disp
+                        st.success(f"{len(new_sq)} Spieler erfolgreich eingelesen!")
                         st.rerun()
+                    else:
+                        st.error("Keine Spielernamen erkannt. Gelesener Text: " + ", ".join([b[2] for b in boxes[:15]]))
+
+        with u2:
+            up_roles = st.file_uploader("2. FC IQ Rollen-Screenshot", type=["png", "jpg", "jpeg", "webp"], key="up_r")
+            if up_roles and st.button("🔍 Rollen jetzt einlesen"):
+                with st.spinner("Lese FC IQ Rollen..."):
+                    ocr = init_ocr()
+                    res_r, _ = ocr(np.array(Image.open(up_roles).convert("RGB")))
+                    lines = [str(tx).strip() for _, tx, _ in (res_r or []) if len(str(tx).strip()) >= 3]
+                    st.session_state.scanned_roles = lines
+                    # Versuche erkannte Rollen direkt den Positionen zuzuweisen
+                    full_txt = " ".join(lines).lower()
+                    role_keywords = {
+                        "mitspielend": ("TW", "Mitspielender Torwart"),
+                        "außenverteidiger": ("LV", "Außenverteidiger"),
+                        "flügelverteidiger": ("LV", "Flügelverteidiger"),
+                        "ballspielend": ("RIV", "Ballspielender Verteidiger"),
+                        "absicherer": ("LZDM", "Absicherer"),
+                        "tiefliegend": ("RZDM", "Tiefliegender Spielmacher"),
+                        "spielmacher": ("ZOM", "Spielmacher"),
+                        "klassische 10": ("ZOM", "Spielmacher"),
+                        "schattenstürmer": ("ZOM", "Schattenstürmer"),
+                        "innenstürm": ("LF", "Innenstürmer"),
+                        "flügelsturm": ("LF", "Flügelspieler"),
+                        "stoßstürmer": ("ST", "Stoßstürmer"),
+                        "vorgerückt": ("ST", "Stoßstürmer"),
+                        "falsche 9": ("ST", "Falsche 9"),
+                        "knipser": ("ST", "Knipser")
+                    }
+                    for kw, (p_target, r_val) in role_keywords.items():
+                        if kw in full_txt:
+                            st.session_state.tactics["roles"][p_target]["role"] = r_val
+                            st.session_state[f"r_{p_target}"] = r_val
+                    st.success(f"{len(lines)} Zeilen eingelesen & Rollen aktualisiert!")
+                    st.rerun()
+            if st.session_state.scanned_roles:
+                st.caption("Ausgelesen: " + " · ".join(st.session_state.scanned_roles[:12]))
+
+        with u3:
+            up_club = st.file_uploader("3. Verein / Bank Screenshots", type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True, key="up_c")
+            if up_club and st.button("🔍 Vereinsspieler einlesen"):
+                with st.spinner("Scanne Verein..."):
+                    ocr = init_ocr()
+                    df_curr = load_players()
+                    club_set = set(st.session_state.club_players)
+                    for f_img in up_club:
+                        res_c, _ = ocr(np.array(Image.open(f_img).convert("RGB")))
+                        boxes = [(sum(p[0] for p in c)/4.0, sum(p[1] for p in c)/4.0, str(tx).strip()) for c, tx, _ in (res_c or [])]
+                        for _, _, disp in match_player_from_ocr(boxes, df_curr):
+                            club_set.add(disp)
+                    st.session_state.club_players = list(club_set)
+                    st.success(f"{len(st.session_state.club_players)} Vereinsspieler gespeichert!")
 
         with u2:
             up_roles = st.file_uploader("2. FC IQ Rollen-Screenshot", type=["png", "jpg", "jpeg", "webp"], key="up_r")
